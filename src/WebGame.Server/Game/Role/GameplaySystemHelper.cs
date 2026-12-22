@@ -76,7 +76,7 @@ internal static class GameplaySystemHelper
         int achievementIndex = Number(entry, "mainTaskIndex");
         if (achievementIndex > 0)
         {
-            if (!config.Table("AchievementTaskConfig").TryGetProperty(achievementIndex.ToString(), out _) ||
+            if (!config.TryEntry("AchievementTaskConfig", achievementIndex, out _) ||
                 !role.Game.Claims.Contains("task:AchievementTaskConfig/" + achievementIndex))
                 return false;
         }

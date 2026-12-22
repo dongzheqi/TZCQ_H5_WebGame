@@ -156,7 +156,7 @@ internal static class BladeHelper
             if (pair.Value != 1 || !int.TryParse(pair.Key.AsSpan(ActivePrefix.Length), NumberStyles.None,
                     CultureInfo.InvariantCulture, out int id) ||
                 id is < 1 or > 10 || pair.Key != ActivePrefix + id.ToString(CultureInfo.InvariantCulture) ||
-                !config.Table("DaoDangQianKunConfig").TryGetProperty(id.ToString(CultureInfo.InvariantCulture), out _))
+                !config.TryEntry("DaoDangQianKunConfig", id, out _))
                 throw new InvalidDataException("名刀激活存档无效。");
         int day = role.Game.Counters.GetValueOrDefault(DayKey);
         if (day != 0 && (!DateTime.TryParseExact(day.ToString(CultureInfo.InvariantCulture), "yyyyMMdd",
@@ -177,7 +177,7 @@ internal static class BladeHelper
     private static JsonElement Entry(GameConfig config, int id)
     {
         if (id is < 1 or > 10 ||
-            !config.Table("DaoDangQianKunConfig").TryGetProperty(id.ToString(CultureInfo.InvariantCulture), out JsonElement row))
+            !config.TryEntry("DaoDangQianKunConfig", id, out JsonElement row))
             throw new GameplayException("名刀配置不存在。");
         return row;
     }

@@ -3,6 +3,7 @@
   "baseKillExperience": 1,
   "baseInstantKillRate": 8,
   "swordDanceRate": 5,
+  "swordDanceCooldownSeconds": 60,
   "swordAttackIntervalMs": 1000,
   "unknownEffectRate": 10,
   "extraSoulRate": 10,

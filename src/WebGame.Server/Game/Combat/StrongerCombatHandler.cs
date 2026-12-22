@@ -20,7 +20,8 @@ public sealed partial class NetworkEngine
     private async Task<StrongerHit> PrepareStrongerHitAsync(ClientSession session, RoleInfo target, long now)
     {
         StrongerHit result = new();
-        RoleInfo currentSource = roles.Get(session);
+        // 命中路径已持来源账号门，只读权威成长状态，避免每次攻击命中克隆整角色。
+        RoleInfo currentSource = roles.Peek(session);
         if (!new[] { 138, 139, 140, 141 }.Any(type => LevelGrowthHelper.Level(currentSource, type, 3) > 0) &&
             LevelGrowthHelper.Level(currentSource, 147, 3) == 0 &&
             currentSource.Game.Attributes.GetValueOrDefault(144) <= 0 &&
@@ -90,17 +91,24 @@ public sealed partial class NetworkEngine
     private void ApplyStrongerHit(RoleInfo target, RoleInfo source, StrongerHit hit, long now)
     {
         StrongerCombatState state = target.Combat.Stronger;
+        bool changed = false;
         // 当前有效UI明确增加200罪恶，不能只推送红色而未保存实际数值。
-        if (hit.RedName) PkFactHelper.Add(target, config, 200);
+        if (hit.RedName)
+        {
+            PkFactHelper.Add(target, config, 200);
+            changed = true;
+        }
         if (hit.ClearStone)
         {
             int stone = CombatEffectHelper.Number(config.Table("SceneBaseConfig"), "backCityStone");
             target.Game.Items.RemoveAll(item => item.ItemId == stone && item.EquipSlot < 0);
+            changed = true;
         }
         if (hit.Peace)
         {
             target.Game.PkMode = 2;
             state.Ends["peace"] = now + 3000;
+            changed = true;
         }
         if (hit.Disarm)
         {
@@ -115,16 +123,39 @@ public sealed partial class NetworkEngine
                     weapon.BagType = 1;
                     weapon.Index = index;
                     state.Ends["disarm"] = now + 3000;
+                    changed = true;
                 }
                 catch (GameplayException) { }
             }
         }
-        if (hit.Freeze) state.Ends["control"] = now + 3000;
-        if (hit.BanBody) state.Ends["body:ban"] = now + 3000;
-        if (hit.BanAll) state.Ends["revive:ban"] = now + 3000;
-        if (hit.Brand) state.Marks["brand:" + source.ActorId] = now + 5000;
-        if (hit.BreakShield) state.Marks["break:" + source.ActorId] = now + 3000;
-        RoleAttrHelper.Recalculate(target, config);
+        if (hit.Freeze)
+        {
+            state.Ends["control"] = now + 3000;
+            changed = true;
+        }
+        if (hit.BanBody)
+        {
+            state.Ends["body:ban"] = now + 3000;
+            changed = true;
+        }
+        if (hit.BanAll)
+        {
+            state.Ends["revive:ban"] = now + 3000;
+            changed = true;
+        }
+        if (hit.Brand)
+        {
+            state.Marks["brand:" + source.ActorId] = now + 5000;
+            changed = true;
+        }
+        if (hit.BreakShield)
+        {
+            state.Marks["break:" + source.ActorId] = now + 3000;
+            changed = true;
+        }
+        // 没有任何命中附加状态时不重建整份属性面板。
+        if (changed)
+            RoleAttrHelper.Recalculate(target, config);
     }
 
     /// <summary>受击之前登记圣龙之魂，怪物和玩家统一消费本次伤害上限。</summary>
@@ -139,8 +170,9 @@ public sealed partial class NetworkEngine
             state.Ends["health:cap"] = now + 2000;
             state.Values["health:cap"] = StrongerCombatHelper.Percent(
                 StrongerCombatHelper.Description(target, config, 150, 1));
+            // 只有真正写入圣龙之魂减伤状态时才需要重建属性面板。
+            RoleAttrHelper.Recalculate(target, config);
         }
-        RoleAttrHelper.Recalculate(target, config);
     }
 
     /// <summary>死亡候选按已激活金身、复活戒指顺序恢复，各来源独立保留冷却。</summary>
@@ -209,7 +241,8 @@ public sealed partial class NetworkEngine
     /// <param name="session">接收连接。</param><returns>创灭冷却发送任务。</returns>
     private Task SendStrongerCombatStateAsync(ClientSession session) => SendAsync(session, 2, 70,
         PacketHelper.Write(output => PacketHelper.Double(output, 1,
-            roles.Get(session).Game.Counters.GetValueOrDefault("stronger:cd:fusion"))));
+            // 状态包只读创灭冷却字段，直接读取权威角色，不再为一次同步克隆整角色。
+            roles.Peek(session).Game.Counters.GetValueOrDefault("stronger:cd:fusion"))));
 
     /// <summary>按固定客户端S2/58单个原始double字段同步戒指冷却绝对Unix秒截止时间。</summary>
     /// <param name="session">当前准确角色连接。</param>
@@ -217,7 +250,7 @@ public sealed partial class NetworkEngine
     private Task SendReviveRingCooldownAsync(ClientSession session)
     {
         using GameByteWriter writer = new();
-        writer.Double(roles.Get(session).Game.Counters.GetValueOrDefault("stronger:cd:revive:ring"));
+        writer.Double(roles.Peek(session).Game.Counters.GetValueOrDefault("stronger:cd:revive:ring"));
         return SendAsync(session, 2, 58, writer.ToArray());
     }
 }

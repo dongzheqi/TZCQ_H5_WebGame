@@ -45,9 +45,18 @@ public sealed partial class NetworkEngine
     /// <summary>角色行保存前持久化新归属和领奖预留，只冻结相冲突目标的竞争。</summary>
     /// <param name="candidate">已经产生真实达成及奖励、尚未保存的独立角色。</param>
     /// <returns>统一保存流程确认或撤销的持久化凭据。</returns>
-    private async Task<FirstAchievementReservation> FirstAchievementReserveAsync(RoleInfo candidate)
+    private Task<FirstAchievementReservation> FirstAchievementReserveAsync(RoleInfo candidate) =>
+        FirstAchievementReserveAsync(null, candidate);
+
+    /// <summary>按指定修改前基线预留首位，供后台异步处理避免占用账号门。</summary>
+    /// <param name="before">修改前首获状态快照；为空时读取权威缓存。</param>
+    /// <param name="candidate">已完成首获变更的独立快照。</param>
+    /// <returns>统一保存流程确认或撤销的持久化凭据。</returns>
+    private async Task<FirstAchievementReservation> FirstAchievementReserveAsync(RoleInfo? before, RoleInfo candidate)
     {
-        FirstAchievementStateInfo previous = roles.Find(candidate.ActorId)?.Game.FirstAchievements ??
+        // 优先使用调用方提供的修改前基线，后台任务不读取可能已被原地修改的权威首获状态。
+        FirstAchievementStateInfo previous = before?.Game.FirstAchievements.Clone() ??
+            roles.ReadValue(candidate.ActorId, role => role.Game.FirstAchievements.Clone()) ??
             throw new InvalidOperationException("首位提交角色不在权威缓存中。");
         FirstAchievementStateInfo next = candidate.Game.FirstAchievements;
         string[] changed = next.Achieved.Except(previous.Achieved)

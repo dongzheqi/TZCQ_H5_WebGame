@@ -77,6 +77,9 @@ internal sealed class CountryWarPublicState
         Volatile.Write(ref state, candidate);
     }
 
+    /// <summary>由周期存档将最新国战公共状态写回数据库。</summary>
+    public void Flush() => storage.Flush();
+
     /// <summary>将运行时字典和列表转换为实体工具可递归保存的公开字段树。</summary>
     /// <param name="value">完整运行时状态。</param>
     /// <returns>所有数据库主键均为零的新实体图。</returns>

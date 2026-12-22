@@ -6,12 +6,14 @@ using System.Text;
 
 namespace WebGame.Server;
 
-/// <summary>复用实体工具保存公共关联图；调用方持玩法公共门，本类不获取账号门。</summary>
+/// <summary>公共关联图内存缓存与周期写回；玩法交互只更新缓存，数据库写入仅由周期时钟触发。</summary>
 /// <typeparam name="T">具有公开字段、嵌套子类型和ListSafe成员的公共根实体。</typeparam>
 internal sealed class PublicStateStore<T> where T : PublicStateInfo, new()
 {
     private readonly int serverId;
+    private readonly object dirtySync = new();
     private PublicStateCommitInfo? current;
+    private T? dirty;
     private volatile bool unavailable;
 
     /// <summary>绑定区服，构造时不读写数据库。</summary>
@@ -54,7 +56,7 @@ internal sealed class PublicStateStore<T> where T : PublicStateInfo, new()
         return graph;
     }
 
-    /// <summary>先保存全新关联图并读回核验，再以简单实体发布指针，避免部分子表成为权威。</summary>
+    /// <summary>校验候选并更新内存待写回快照；不在玩法交互中执行任何数据库操作。</summary>
     /// <param name="candidate">所有数据库主键均为零的独立候选，业务字段已经验证。</param>
     public void Save(T candidate)
     {
@@ -62,6 +64,35 @@ internal sealed class PublicStateStore<T> where T : PublicStateInfo, new()
         ValidateNewGraph(candidate);
         candidate.ServerId = serverId;
         candidate.CommitKey = Guid.NewGuid().ToString("N");
+        // 只替换待写回引用，真正的数据库发布交由周期存档统一执行。
+        lock (dirtySync)
+            dirty = candidate;
+    }
+
+    /// <summary>由周期存档将最新公共候选写入数据库；失败保留待写快照供下轮重试。</summary>
+    public void Flush()
+    {
+        EnsureAvailable();
+        T? candidate;
+        // 取出当前待写快照后释放锁，数据库写入期间不阻塞玩法线程更新公共缓存。
+        lock (dirtySync)
+            candidate = dirty;
+        // 没有新的公共候选时本轮不写数据库。
+        if (candidate is null)
+            return;
+        PublishToDatabase(candidate);
+        // 只有期间没有产生更新候选时才清除待写标记，新候选留待下一轮周期存档。
+        lock (dirtySync)
+        {
+            if (ReferenceEquals(dirty, candidate))
+                dirty = null;
+        }
+    }
+
+    /// <summary>先保存全新关联图并读回核验，再以简单实体发布指针，避免部分子表成为权威。</summary>
+    /// <param name="candidate">所有数据库主键均为零的独立候选，业务字段已经验证。</param>
+    private void PublishToDatabase(T candidate)
+    {
         byte[] expected = Digest(candidate);
         Exception? failure = null;
         try { MysqlHelpers.SaveEntity(candidate); }
@@ -70,13 +101,27 @@ internal sealed class PublicStateStore<T> where T : PublicStateInfo, new()
         T? confirmed = MysqlHelpers.QueryEntity<T>(
             "`ServerId`=" + Number(serverId) + " AND `CommitKey`='" + candidate.CommitKey + "'", true)
             .SingleOrDefault();
+        // 必须读回并校验完整关联图后才允许推进发布指针。
         if (confirmed is null || !Digest(confirmed).SequenceEqual(expected))
             throw new InvalidOperationException($"公共实体 {typeof(T).Name} 关联图保存不完整，未发布。", failure);
+        // 先读取当前发布指针，重试上轮未确认的发布时更新原行而不是插入重复头记录。
+        PublicStateCommitInfo? existing = QueryHead();
+        string graphHash = Convert.ToHexString(expected);
+        if (existing is not null && existing.SnapshotId == confirmed.Id &&
+            existing.CommitKey == confirmed.CommitKey && existing.GraphHash == graphHash)
+        {
+            int previousSnapshot = current?.SnapshotId ?? 0;
+            current = existing;
+            // 上次发布已成功但回读失败时，补做旧图清理后再结束本轮写回。
+            if (previousSnapshot > 0 && previousSnapshot != existing.SnapshotId)
+                MysqlHelpers.DeleteEntity(new T { Id = previousSnapshot });
+            return;
+        }
         PublicStateCommitInfo next = new()
         {
-            Id = current?.Id ?? 0, ServerId = serverId, StateKind = typeof(T).Name,
+            Id = existing?.Id ?? 0, ServerId = serverId, StateKind = typeof(T).Name,
             SnapshotId = confirmed.Id, CommitKey = confirmed.CommitKey,
-            GraphHash = Convert.ToHexString(expected)
+            GraphHash = graphHash
         };
         failure = null;
         try { MysqlHelpers.SaveEntity(next); }
@@ -85,15 +130,13 @@ internal sealed class PublicStateStore<T> where T : PublicStateInfo, new()
         try { published = QueryHead(); }
         catch (Exception ex)
         {
-            // 指针可能已经提交，无法确认时禁止旧缓存推进另一期或再次派奖。
-            unavailable = true;
+            // 指针可能已经提交，保留待写快照下轮重试，不冻结仍在内存中的权威状态。
             throw new InvalidOperationException($"公共实体 {typeof(T).Name} 发布结果无法确认。", ex);
         }
         if (published is null || published.SnapshotId != next.SnapshotId ||
             published.CommitKey != next.CommitKey || published.GraphHash != next.GraphHash)
         {
-            // 超时写入可能尚在数据库执行；回读旧指针也不足以证明它不会随后提交。
-            unavailable = true;
+            // 超时写入可能尚在数据库执行；保留待写快照供下轮重试，旧指针仍指向完整旧图。
             throw new InvalidOperationException($"公共实体 {typeof(T).Name} 发布未能确认。", failure);
         }
         int prior = current?.SnapshotId ?? 0;

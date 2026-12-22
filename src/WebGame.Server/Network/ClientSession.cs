@@ -16,7 +16,6 @@ internal sealed class ClientSession
     /// <summary>保证网络退出、机器人终止及真人接管只执行一次清理。</summary>
     public SemaphoreSlim EndGate { get; } = new(1, 1);
     public CancellationTokenSource InputStop { get; } = new();
-    public SemaphoreSlim SendGate { get; } = new(1, 1);
     /// <summary>战斗与业务响应按入队顺序写入WebSocket，避免调用方持玩法锁等待慢接收端。</summary>
     public Channel<byte[]> OutboundPackets { get; } = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(512)
@@ -69,6 +68,8 @@ internal sealed class ClientSession
     public int AutoRecycleSent { get; set; } = -1;
     /// <summary>本连接最近收到的有效自动熔炼模式，不额外创建业务计时器。</summary>
     public int AutoSmeltSent { get; set; } = -1;
+    private readonly object notificationSync = new();
+    private Task notificationTail = Task.CompletedTask;
 
     /// <summary>绑定已由 HTTP 升级得到的 WebSocket。</summary>
     /// <param name="socket">当前连接专用的 WebSocket。</param>
@@ -76,6 +77,38 @@ internal sealed class ClientSession
 
     /// <summary>创建不接收网络输入的离线机器人；账号与代数由池准入在账号门内绑定。</summary>
     public ClientSession() => IsOfflineRobot = true;
+
+    /// <summary>按会话顺序排队玩法差分通知，让击杀/拾取通知不占用账号门且不与其他差分乱序。</summary>
+    /// <param name="job">需要顺序执行的通知任务。</param>
+    /// <returns>当前排队任务完成信号。</returns>
+    public Task EnqueueNotification(Func<Task> job)
+    {
+        lock (notificationSync)
+        {
+            Task previous = notificationTail;
+            notificationTail = RunQueuedNotificationAsync(previous, job);
+            return notificationTail;
+        }
+    }
+
+    /// <summary>串行等待前一个通知后让出账号门线程再执行当前差分。</summary>
+    /// <param name="previous">前一个排队任务。</param>
+    /// <param name="job">当前通知任务。</param>
+    /// <returns>当前通知完成信号。</returns>
+    private static async Task RunQueuedNotificationAsync(Task previous, Func<Task> job)
+    {
+        try
+        {
+            await previous.ConfigureAwait(false);
+        }
+        catch
+        {
+            // 前一个通知失败不能阻断后续差分，错误由发起方记录。
+        }
+        // 先让出当前线程，保证业务处理器可以释放账号门并回复战斗请求。
+        await Task.Yield();
+        await job().ConfigureAwait(false);
+    }
 
     /// <summary>统一撤销当前实例准入并取消后续输入及决策，真人连接同时中断网络等待。</summary>
     public void Cancel()

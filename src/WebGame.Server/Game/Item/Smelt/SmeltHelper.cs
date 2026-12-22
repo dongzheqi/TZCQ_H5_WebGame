@@ -159,7 +159,7 @@ internal static class SmeltHelper
     /// <param name="config">固定熔炼配置。</param><param name="type">类别编号。</param>
     /// <returns>只读类别节点。</returns>
     private static JsonElement Category(GameConfig config, int type) =>
-        config.Table("PetSwallowConfig").TryGetProperty(type.ToString(CultureInfo.InvariantCulture), out JsonElement group)
+        config.TryEntry("PetSwallowConfig", type, out JsonElement group)
             ? group : throw new GameplayException("熔炼类别配置不存在。");
 
     /// <summary>使用明确类别和一基位置保存选择，不直接持久化客户端位图。</summary>

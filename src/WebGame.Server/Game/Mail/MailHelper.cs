@@ -158,6 +158,27 @@ internal static class MailHelper
         return maximum > 0 ? maximum : throw new InvalidDataException("邮件容量配置无效。");
     }
 
+    /// <summary>比较两封邮件会下发的协议字段，避免差分时反复构造PB对象。</summary>
+    /// <param name="previous">旧邮件。</param>
+    /// <param name="current">新邮件。</param>
+    /// <returns>协议可见内容完全一致时为真。</returns>
+    internal static bool SameMessage(MailInfo previous, MailInfo current)
+    {
+        if (previous.Uid != current.Uid || previous.Head != current.Head ||
+            previous.Context != current.Context || previous.SendTime != current.SendTime ||
+            previous.Read != current.Read || previous.Claimed != current.Claimed ||
+            previous.Items.Count != current.Items.Count)
+            return false;
+        for (int index = 0; index < previous.Items.Count; index++)
+        {
+            MailAttachmentInfo oldItem = previous.Items[index];
+            MailAttachmentInfo newItem = current.Items[index];
+            if (oldItem.Type != newItem.Type || oldItem.Id != newItem.Id || oldItem.Count != newItem.Count)
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>按固定mailDataProto编码完整邮件，供保存前包长检查及保存后通知复用。</summary>
     /// <param name="mail">角色所属的完整邮件事实。</param><returns>不共享可变附件集合的协议消息。</returns>
     internal static MailProtocol.MailData Message(MailInfo mail)

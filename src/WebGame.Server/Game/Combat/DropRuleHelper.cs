@@ -154,8 +154,7 @@ internal static class DropRuleHelper
         bool bossMap = sceneMonsterIds.Append(monsterId).Distinct()
             .Any(candidateId =>
             {
-                if (!config.Table("MonstersConfig").TryGetProperty(
-                        candidateId.ToString(CultureInfo.InvariantCulture), out JsonElement candidate))
+                if (!config.TryEntry("MonstersConfig", candidateId, out JsonElement candidate))
                     return false;
                 return IsDoubleDropBoss(rules, candidate, Number(candidate, "type", -1));
             });
@@ -167,7 +166,7 @@ internal static class DropRuleHelper
             ContainsInt(rules, "deniedInstanceIds", instanceId) ||
             ContainsText(rules, "deniedMapNameTokens", scene.MapName))
             return false;
-        JsonElement monster = config.Table("MonstersConfig").GetProperty(monsterId.ToString(CultureInfo.InvariantCulture));
+        JsonElement monster = config.Entry("MonstersConfig", monsterId);
         int type = Number(monster, "type", -1);
         // 没有领主/至尊/火龙BOSS的地图只允许公共野外普通怪、精英及领主自身双爆。
         return sceneOwnerActorId == 0 && scene.InstanceType is 0 or 20 && IsPublicMap(map) &&

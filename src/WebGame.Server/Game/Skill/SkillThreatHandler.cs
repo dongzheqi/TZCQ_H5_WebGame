@@ -124,7 +124,8 @@ public sealed partial class NetworkEngine
     {
         if (context.SourceHandle != EntityHandle(context.Source) || entry.TryGetProperty("passive", out _))
             return false;
-        RoleInfo before = roles.Get(owner);
+        // 施法者账号门已持有，只读权威隐匿状态，避免每次直接攻击克隆整角色。
+        RoleInfo before = roles.Peek(owner);
         if (!CombatEffectHelper.IsHidden(before.Combat) || !SkillUiRuleHelper.Has(before, config, 12, 1, 3))
             return false;
         int[] removed = [];

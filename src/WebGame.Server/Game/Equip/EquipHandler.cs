@@ -44,15 +44,29 @@ public sealed partial class NetworkEngine
     /// <param name="after">已提交角色。</param><returns>变更装备发送完成的任务。</returns>
     private async Task SendEquipmentChangesAsync(ClientSession session, RoleInfo before, RoleInfo after)
     {
+        // 预先建立穿戴槽位索引，避免每个部位都线性扫描全部背包物品。
+        Dictionary<int, ItemInfo> oldEquipped = new();
+        foreach (ItemInfo item in before.Game.Items)
+        {
+            if (item.EquipSlot >= 0)
+                oldEquipped[item.EquipSlot] = item;
+        }
+        Dictionary<int, ItemInfo> currentEquipped = new();
+        foreach (ItemInfo item in after.Game.Items)
+        {
+            if (item.EquipSlot >= 0)
+                currentEquipped[item.EquipSlot] = item;
+        }
         foreach (int position in EquipHelper.SupportedPositions)
         {
-            ItemInfo? old = before.Game.Items.SingleOrDefault(item => item.EquipSlot == position);
-            ItemInfo? current = after.Game.Items.SingleOrDefault(item => item.EquipSlot == position);
-            bool openChanged = EquipmentSlotOpen(before, position) != EquipmentSlotOpen(after, position);
+            oldEquipped.TryGetValue(position, out ItemInfo? old);
+            currentEquipped.TryGetValue(position, out ItemInfo? current);
+            bool oldOpen = EquipmentSlotOpen(before, position);
+            bool currentOpen = EquipmentSlotOpen(after, position);
+            bool openChanged = oldOpen != currentOpen;
             // 所有配置化功能槽位都用原生通知同步开关，不能只刷新当前物品状态。
             if (openChanged && HasFunctionOpenLimit(position))
-                await SendAsync(session, 127, 13, Integers(0, position,
-                    EquipmentSlotOpen(after, position) ? 1 : 0));
+                await SendAsync(session, 127, 13, Integers(0, position, currentOpen ? 1 : 0));
             // 合成升级保留实例UID，仍需推送新配置，不能只用UID判断槽位未变。
             if (old?.Uid == current?.Uid && old?.ItemId == current?.ItemId &&
                 old?.WhiteStar == current?.WhiteStar && old?.GoldStar == current?.GoldStar &&

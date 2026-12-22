@@ -54,7 +54,7 @@ public sealed partial class NetworkEngine
             !SkillUiRuleHelper.Has(context.Source, config, 10, 3, 3, true))
             return;
         const int id = 188083000;
-        JsonElement definition = config.Table("EffectsConfig").GetProperty(id.ToString());
+        JsonElement definition = config.Entry("EffectsConfig", id);
         CombatEffectInfo effect = CreateCombatEffect(context.Source, context.SkillId, id, context.Now,
             context.SourceHandle);
         effect.Stacks = Math.Clamp(infectedCount, 1, 5);

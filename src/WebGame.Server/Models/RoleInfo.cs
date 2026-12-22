@@ -78,4 +78,8 @@ public sealed class RoleInfo
         copy.AttributeLayers = AttributeLayers.Clone();
         return copy;
     }
+
+    /// <summary>浅复制基础字段并共享只读玩法快照，供技能上下文只覆盖位置和战斗状态时避免深克隆。</summary>
+    /// <returns>共享 Game/AttributeLayers 的轻量快照，调用方不得修改共享容器。</returns>
+    public RoleInfo ShallowClone() => (RoleInfo)MemberwiseClone();
 }

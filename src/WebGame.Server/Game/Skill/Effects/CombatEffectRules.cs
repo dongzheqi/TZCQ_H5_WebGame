@@ -54,7 +54,7 @@ public sealed partial class NetworkEngine
     private Dictionary<int, double> MonsterEffectAttributes(MonsterInfo monster)
     {
         Dictionary<int, double> result = [];
-        JsonElement template = config.Table("MonstersConfig").GetProperty(monster.Spawn.MonsterId.ToString());
+        JsonElement template = config.Entry("MonstersConfig", monster.Spawn.MonsterId);
         foreach (JsonElement attribute in template.GetProperty("attrs").EnumerateArray())
         {
             int type = attribute.GetProperty("type").GetInt32();
@@ -164,7 +164,7 @@ public sealed partial class NetworkEngine
                 return false;
             if (overlay == 5)
             {
-                JsonElement old = config.Table("EffectsConfig").GetProperty(previous.Id.ToString());
+                JsonElement old = config.Entry("EffectsConfig", previous.Id);
                 if (CombatEffectHelper.Number(old, "lvIndex", previous.Id) >
                     CombatEffectHelper.Number(definition, "lvIndex", effect.Id))
                     return false;
@@ -185,7 +185,7 @@ public sealed partial class NetworkEngine
             else if (overlay == 0 && effect.Id != SweepSkillHelper.PoisonEffect)
             {
                 // 未声明叠层时只保留较强来源，不能让低面板重施覆盖仍有效的高面板效果。
-                JsonElement old = config.Table("EffectsConfig").GetProperty(previous.Id.ToString());
+                JsonElement old = config.Entry("EffectsConfig", previous.Id);
                 int comparison = CompareCombatEffectStrength(effect, definition, previous, old,
                     targetAttributes, targetJob);
                 if (comparison < 0)
@@ -281,7 +281,7 @@ public sealed partial class NetworkEngine
                 continue;
             if (active.Id == 107031000 && IsKnownPoisonEffect(id))
                 return true;
-            JsonElement definition = config.Table("EffectsConfig").GetProperty(active.Id.ToString());
+            JsonElement definition = config.Entry("EffectsConfig", active.Id);
             if (CombatEffectHelper.Number(definition, "type") != 4)
                 continue;
             JsonElement args = definition.GetProperty("args");
@@ -319,7 +319,7 @@ public sealed partial class NetworkEngine
                          CombatEffectHelper.HasParent(state, pair.Value))
                      .OrderBy(pair => pair.Value.StartedAt).ToArray())
         {
-            JsonElement entry = config.Table("EffectsConfig").GetProperty(active.Id.ToString());
+            JsonElement entry = config.Entry("EffectsConfig", active.Id);
             JsonElement activeArgs = entry.GetProperty("args");
             bool matches = type == 9
                 ? CombatEffectHelper.Number(entry, "type") == 4 &&
@@ -367,19 +367,22 @@ public sealed partial class NetworkEngine
     /// <summary>推进层数控制效果；增长和消耗只修改同一实体的配置目标组。</summary>
     /// <param name="state">所属实例。</param><param name="definition">控制器定义。</param>
     /// <param name="controller">控制器快照。</param><param name="ticks">本次到期周期数。</param>
-    private void AdvanceEffectController(RoleCombatState state, JsonElement definition,
+    private bool AdvanceEffectController(RoleCombatState state, JsonElement definition,
         CombatEffectInfo controller, long ticks)
     {
         int type = CombatEffectHelper.Number(definition, "type");
+        // 只有层数型控制器会改变效果属性面板，需要通知调用方全量重算。
         if (type == 21 || type == 3 && CombatEffectHelper.Number(definition.GetProperty("args"), "e") > 0)
         {
             int maximum = type == 21 ? 100 :
                 Math.Clamp(CombatEffectHelper.Number(definition.GetProperty("args"), "e"), 1, 100);
-            controller.Stacks = (int)Math.Min(maximum, controller.Stacks + ticks);
-            return;
+            int next = (int)Math.Min(maximum, controller.Stacks + ticks);
+            bool changed = next != controller.Stacks;
+            controller.Stacks = next;
+            return changed;
         }
         if (type is not (15 or 16))
-            return;
+            return false;
         JsonElement args = definition.GetProperty("args");
         int targetId = CombatEffectHelper.Number(args, type == 15 ? "c" : "b");
         int cadence = Math.Max(1, CombatEffectHelper.Number(args, "a", 1));
@@ -387,7 +390,7 @@ public sealed partial class NetworkEngine
         int changes = (int)(total / cadence);
         controller.Counter = (int)(total % cadence);
         if (changes == 0)
-            return;
+            return false;
         foreach (CombatEffectInfo effect in state.Effects.Values.Where(value => value.Id == targetId))
         {
             int maximum = Math.Clamp(CombatEffectHelper.Number(args, "b", 100), 1, 100);
@@ -397,6 +400,7 @@ public sealed partial class NetworkEngine
             if (effect.Stacks == 0)
                 effect.ExpiresAt = Environment.TickCount64;
         }
+        return true;
     }
 
     /// <summary>更新独立创灭资源，不能把资源伤害冒充普通HP扣血或生成普通血字。</summary>
@@ -434,14 +438,16 @@ public sealed partial class NetworkEngine
         long now, HashSet<int> visited, int parent, long sourceHandle, ClientSession[] peers, int depth,
         SkillContext? origin = null)
     {
+        // 目标账号门已锁定，路由嵌套效果前只读当前权威坐标，避免反复克隆整角色。
+        RoleInfo currentTarget = roles.Peek(session);
         if (visited.Count > 0 && await RouteNestedCombatEffectAsync(source, skill, id, now, sourceHandle,
-                new SkillTarget(EntityHandle(roles.Get(session)), roles.Get(session).X,
-                    roles.Get(session).Y, Session: session), visited, peers, depth, origin))
+                new SkillTarget(EntityHandle(currentTarget), currentTarget.X,
+                    currentTarget.Y, Session: session), visited, peers, depth, origin))
             return;
         if (visited.Count >= 32 || !visited.Add(id) || !IsSupportedEffect(id))
             return;
-        JsonElement definition = config.Table("EffectsConfig").GetProperty(id.ToString());
-        RoleInfo target = roles.Get(session);
+        JsonElement definition = config.Entry("EffectsConfig", id);
+        RoleInfo target = roles.Peek(session);
         if (target.Hp <= 0 || IsEffectImmune(target.Combat, definition) ||
             StrongerCombatHelper.ResistsParalysis(target, definition) ||
             IsKnownPoisonEffect(id) && SkillHelper.AllSkillIds(target, config).Contains(107030000) ||
@@ -477,7 +483,7 @@ public sealed partial class NetworkEngine
                     SkillUiRuleHelper.CleansingDamageBonus(source, config, removed.Count) > 0)
                 {
                     // 神话净化复用args.f指向的真实三秒增益；层数只取本次实际删除数量。
-                    JsonElement bonus = config.Table("EffectsConfig").GetProperty("187111000");
+                    JsonElement bonus = config.Entry("EffectsConfig", 187111000);
                     cleansing = CreateCombatEffect(source, skill, 187111000, now, sourceHandle);
                     cleansing.Stacks = removed.Count;
                     if (!StoreCombatEffect(candidate.Combat, bonus, cleansing, out int oldBonus,
@@ -571,7 +577,7 @@ public sealed partial class NetworkEngine
             await SettleCombatEffectDamageOwnedAsync(owner, source,
                 new SkillTarget(EntityHandle(changed), changed.X, changed.Y, Session: session),
                 next, next.Damage, peers, now, depth);
-            changed = roles.Get(session);
+            changed = roles.Peek(session);
         }
         if (type == 10)
         {
@@ -590,7 +596,7 @@ public sealed partial class NetworkEngine
             await BroadcastCombatAsync(changed, 0, 24, EntityAttributeState(changed));
         }
         if (stored && next.ReplacementSkill > 0 || removed.Any(effect => effect.ReplacementSkill > 0 ||
-            config.Table("EffectsConfig").TryGetProperty(effect.Id.ToString(), out JsonElement entry) &&
+            config.TryEntry("EffectsConfig", effect.Id, out JsonElement entry) &&
             CombatEffectHelper.Number(entry, "type") == 22))
             await SendBasicSkillsAsync(session, changed);
         foreach (int child in LinkedCombatEffects(definition))
@@ -618,7 +624,7 @@ public sealed partial class NetworkEngine
         if (visited.Count >= 32 || !visited.Add(id) || !IsSupportedEffect(id) ||
             target.Hp <= 0 || target.Reserved)
             return;
-        JsonElement definition = config.Table("EffectsConfig").GetProperty(id.ToString());
+        JsonElement definition = config.Entry("EffectsConfig", id);
         if (IsEffectImmune(target.Combat, definition) ||
             !probabilityConfirmed && !RollCritical(CombatEffectProbability(source, skill, id, definition, origin)))
             return;
@@ -697,7 +703,7 @@ public sealed partial class NetworkEngine
         long sourceHandle, SkillTarget target, HashSet<int> visited, ClientSession[] peers, int depth,
         SkillContext? origin = null)
     {
-        if (!config.Table("EffectsConfig").TryGetProperty(id.ToString(), out JsonElement definition) ||
+        if (!config.TryEntry("EffectsConfig", id, out JsonElement definition) ||
             CombatEffectHelper.Number(definition, "type") is not (5 or 7 or 13 or 19))
             return false;
         if (visited.Count >= 32 || !visited.Add(id) || depth >= 8 ||

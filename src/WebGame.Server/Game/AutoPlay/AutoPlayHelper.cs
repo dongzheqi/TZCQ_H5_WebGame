@@ -42,7 +42,7 @@ internal static class AutoPlayHelper
                 setting.ValueStrings.Any(value => value.Length > 16))
                 throw new GameplayException("挂机定时设置无效。");
         if (state.OfflineMaps.Count > 6 || state.OfflineMaps.Distinct().Count() != state.OfflineMaps.Count ||
-            state.OfflineMaps.Any(id => id <= 0 || !config.Table("HangUpSceneConfig").TryGetProperty(id.ToString(), out _)) ||
+            state.OfflineMaps.Any(id => id <= 0 || !config.TryEntry("HangUpSceneConfig", id, out _)) ||
             state.MainTask is < 0 or > 1 || state.FirstClick is < 0 or > 1 || state.OfflineChangeTime is < 0 or > 86400)
             throw new GameplayException("离线挂机存档无效。");
     }

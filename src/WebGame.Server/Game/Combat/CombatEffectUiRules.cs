@@ -80,8 +80,8 @@ internal static partial class CombatEffectHelper
                 UiAttributeDelta(role.Combat, type, baseline.GetValueOrDefault(type));
         // 寒冰分支魔法盾真实效果属于86030000组，不能把其他职业的任何盾误认成魔法盾。
         bool shield = role.Combat.Effects.Values.Any(effect => effect.ExpiresAt > Environment.TickCount64 &&
-            effect.Shield > 0 && config.Table("EffectsConfig").TryGetProperty(
-                effect.Id.ToString(), out var entry) && Number(entry, "group", effect.Id) == 86030000);
+            effect.Shield > 0 && config.TryEntry("EffectsConfig", effect.Id, out var entry) &&
+            Number(entry, "group", effect.Id) == 86030000);
         decimal defense = SkillUiRuleHelper.ShieldDefenseBonus(role, config, shield);
         foreach (int type in new[] { 10, 11, 12, 13 })
             attributes[type] = attributes.GetValueOrDefault(type) +

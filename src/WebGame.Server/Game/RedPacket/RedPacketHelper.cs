@@ -173,7 +173,7 @@ internal static class RedPacketHelper
     /// <returns>原始配置中的奖励组。</returns>
     private static JsonElement Group(GameConfig config, int group)
     {
-        JsonElement entries = config.Table("BossRedPacketTotalConfig").GetProperty(group.ToString(CultureInfo.InvariantCulture));
+        JsonElement entries = config.Entry("BossRedPacketTotalConfig", group);
         if (entries.EnumerateObject().Count() != 6 ||
             entries.EnumerateObject().Any(entry => entry.Value.GetProperty("index2").GetInt32() is < 1 or > 6 ||
                 entry.Value.GetProperty("rewardIndex").GetInt32() != group))

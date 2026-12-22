@@ -277,7 +277,7 @@ internal static class EquipHelper
         // 同号多件装备以稳定槽位和UID确定来源；刻印也须绑定本次真实穿戴实例。
         foreach (ItemInfo item in role.Game.Items.Where(item => item.EquipSlot >= 0)
                      .OrderBy(item => item.EquipSlot).ThenBy(item => item.Uid))
-            if ((config.Table("EquipConfig").GetProperty(item.ItemId.ToString(CultureInfo.InvariantCulture))
+            if ((config.Entry("EquipConfig", item.ItemId)
                     .TryGetProperty("skills", out JsonElement ids) &&
                 ids.EnumerateArray().Any(id => id.GetInt32() == skillId)) ||
                 MainlandEngravingHelper.SkillIds(role, config, item.EquipSlot, item.Uid).Contains(skillId))

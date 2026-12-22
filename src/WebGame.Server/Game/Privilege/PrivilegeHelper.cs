@@ -12,7 +12,7 @@ internal static class PrivilegeHelper
     {
         if (id is not (5 or 7 or 177 or 391) || count != 1)
             throw new GameplayException("该特权使用规则尚未恢复，物品已保留。");
-        _ = config.Table("TeQuanConfig").GetProperty(id.ToString(CultureInfo.InvariantCulture));
+        _ = config.Entry("TeQuanConfig", id);
         if (role.Game.Privileges.TryGetValue(id, out PrivilegeInfo? existing) && IsActive(existing))
             throw new DuplicateItemException();
         // 主会话3/36中的永久卡是未来时间：5/7加157680000秒，391加473040000秒。
@@ -42,7 +42,7 @@ internal static class PrivilegeHelper
         };
         if (count is < 1 or > 500)
             throw new GameplayException("爆率卡使用数量无效，物品已保留。");
-        var item = config.Table("ItemConfig").GetProperty(itemId.ToString(CultureInfo.InvariantCulture));
+        var item = config.Entry("ItemConfig", itemId);
         var privilege = config.Table("TeQuanConfig")
             .GetProperty(privilegeId.ToString(CultureInfo.InvariantCulture));
         if (item.GetProperty("useType").GetInt32() != 38 ||
@@ -75,7 +75,7 @@ internal static class PrivilegeHelper
     public static void ActivateTimed(RoleInfo role, GameConfig config, int id, int days, int count)
     {
         // 特权必须真实存在于配置，避免错误useArg写入无法解释的开关。
-        _ = config.Table("TeQuanConfig").GetProperty(id.ToString(CultureInfo.InvariantCulture));
+        _ = config.Entry("TeQuanConfig", id);
         // 数量异常时保留物品，不放大成超长期限。
         if (count is < 1 or > 500)
             throw new GameplayException("该特权卡使用数量无效，物品已保留。");

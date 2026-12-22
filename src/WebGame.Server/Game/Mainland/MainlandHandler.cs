@@ -43,7 +43,7 @@ public sealed partial class NetworkEngine
             {
                 if (request.Count < 0)
                     throw new GameplayException("龙柱贡献数量不能为负数。");
-                if (!config.Table("LandPreheatRewardConfig").TryGetProperty(request.Id.ToString(),
+                if (!config.TryEntry("LandPreheatRewardConfig", request.Id,
                     out System.Text.Json.JsonElement row))
                     throw new GameplayException("龙柱编号无效。");
                 if (!role.Game.OpenSystems.Contains(1063))

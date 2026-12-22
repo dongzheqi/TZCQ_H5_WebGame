@@ -31,7 +31,8 @@ public sealed partial class NetworkEngine
         if (body.Length != 4)
             throw new InvalidDataException("攻击模式请求长度无效。");
         int mode = BinaryPrimitives.ReadInt32LittleEndian(body);
-        RoleInfo role = roles.Get(session);
+        // 请求入口已持账号门，只读当前模式与状态，不再克隆整角色。
+        RoleInfo role = roles.Peek(session);
         if (StrongerCombatHelper.Active(role, "peace"))
         {
             await SendPkModeAsync(session, role);
@@ -119,7 +120,8 @@ public sealed partial class NetworkEngine
     /// <returns>效果移除及面板同步完成的任务；不修改永久技能学习事实。</returns>
     private async Task ClearRoleCombatEffectsAsync(ClientSession session, bool notify = true)
     {
-        RoleInfo before = roles.Get(session);
+        // 清理前只读旧权威引用作为移除广播基线，更新后旧对象保持未修改。
+        RoleInfo before = roles.Peek(session);
         if (before.Combat.Effects.Count == 0 && before.Combat.UiProtections.Count == 0 &&
             before.Combat.ShieldSlows.Count == 0 &&
             before.Combat.MapId == 0 && before.Combat.Stronger.Ends.Count == 0 &&

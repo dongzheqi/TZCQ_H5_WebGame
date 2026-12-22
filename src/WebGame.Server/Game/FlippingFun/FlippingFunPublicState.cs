@@ -38,6 +38,9 @@ internal sealed class FlippingFunPublicState
         Volatile.Write(ref state, candidate);
     }
 
+    /// <summary>由周期存档将最新公共候选写回数据库。</summary>
+    public void Flush() => storage.Flush();
+
     /// <summary>复制公开名单和预留中的可变条目，候选变更不污染已发布事实。</summary>
     /// <param name="records">已提交快照内的记录。</param>
     /// <returns>不共享可变记录对象的新列表。</returns>

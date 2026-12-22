@@ -116,8 +116,7 @@ public sealed partial class NetworkEngine
             foreach (MarkSixBetInfo bet in info.Bets)
             {
                 int hit = MarkSixHelper.Hits(bet, period.Numbers);
-                var rule = config.Table("SMarkSixPrizeConfig").GetProperty(hit.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture));
+                var rule = config.Entry("SMarkSixPrizeConfig", hit);
                 long lingfu = hit == 4 ? 0 : rule.GetProperty("rewards2").GetInt64();
                 var prize = new MarkSixPublicState.Prize
                 {

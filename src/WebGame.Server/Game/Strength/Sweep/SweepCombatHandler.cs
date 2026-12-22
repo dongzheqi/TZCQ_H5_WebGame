@@ -36,7 +36,7 @@ public sealed partial class NetworkEngine
             !monsters.TryGetValue((current.InstanceId, current.MapId, SceneOwnerActorId(current)),
                 out List<MonsterInfo>? sceneMonsters))
             return;
-        JsonElement entry = config.Table("SkillsConfig").GetProperty(skill.ToString(CultureInfo.InvariantCulture));
+        JsonElement entry = config.Entry("SkillsConfig", skill);
         // UI明确为目标周围一格；按方格邻域选目标，不沿旧表半径三格扩大范围。
         MonsterInfo[] victims = sceneMonsters.Where(monster => !monster.Removed && !monster.Reserved &&
                 monster.Hp > 0 && Math.Abs((long)monster.Spawn.X - actualHit.Spawn.X) <= 1 &&

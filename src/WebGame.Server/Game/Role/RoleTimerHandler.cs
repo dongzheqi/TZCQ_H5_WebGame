@@ -280,14 +280,15 @@ public sealed partial class NetworkEngine
         long mp = Math.Min(role.MpMax, role.Mp + role.MpMax * 30 / 100);
         if (hp == role.Hp && mp == role.Mp)
             return;
-        // 恢复只推进内存并立即同步属性，由60秒周期存档写回。
-        (RoleInfo Before, RoleInfo After) applied = await ApplyMemoryProgressAsync(session, candidate =>
+        // 恢复只原地推进内存并立即同步属性，由周期存档写回，避免整角色克隆。
+        RoleInfo after = roles.MutateRuntime(session, candidate =>
         {
+            candidate.Game.ExperienceGain = 0;
             candidate.Hp = hp;
             candidate.Mp = mp;
             candidate.Game.Attributes[0] = candidate.Hp;
             candidate.Game.Attributes[1] = candidate.Mp;
         });
-        await NotifyVitalAttributesAsync(session, applied.After);
+        await NotifyVitalAttributesAsync(session, after);
     }
 }

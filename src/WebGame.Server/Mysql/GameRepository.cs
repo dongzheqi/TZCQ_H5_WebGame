@@ -22,6 +22,12 @@ public sealed partial class GameRepository : IDisposable
         .GetFields(BindingFlags.Public | BindingFlags.Instance)
         .Where(field => field.GetCustomAttribute<IgnoreFieldMysqlAttribute>() == null).ToArray();
     private static readonly string RoleColumnList = string.Join(",", RoleFields.Select(field => $"`{field.Name}`"));
+    private static readonly FieldInfo[] MutableRoleFields = RoleFields.Where(field => field.Name is not nameof(RoleInfo.Id)
+        and not nameof(RoleInfo.ActorId) and not nameof(RoleInfo.AccountId)
+        and not nameof(RoleInfo.ServerId) and not nameof(RoleInfo.Slot)
+        and not nameof(RoleInfo.Name) and not nameof(RoleInfo.CreatedAt)).ToArray();
+    private static readonly string RoleUpdateSet = string.Join(",",
+        MutableRoleFields.Select(field => $"`{field.Name}`=@{field.Name}"));
 
     /// <summary>账号认证记录，不将派生口令信息放入游戏角色对象。</summary>
     private sealed class AccountRecord
@@ -442,15 +448,11 @@ public sealed partial class GameRepository : IDisposable
         MailHelper.Validate(role, _config);
         CountryWarPassHelper.Validate(role, _config);
         role.StateJson = SerializeGameState(role.Game);
-        FieldInfo[] mutable = RoleFields.Where(field => field.Name is not nameof(RoleInfo.Id)
-            and not nameof(RoleInfo.ActorId) and not nameof(RoleInfo.AccountId)
-            and not nameof(RoleInfo.ServerId) and not nameof(RoleInfo.Slot)
-            and not nameof(RoleInfo.Name) and not nameof(RoleInfo.CreatedAt)).ToArray();
         using var command = new MySqlCommand(
-            $"UPDATE `{RoleTable}` SET {string.Join(",", mutable.Select(field => $"`{field.Name}`=@{field.Name}"))} " +
+            $"UPDATE `{RoleTable}` SET {RoleUpdateSet} " +
             "WHERE `Id`=@Id AND `AccountId`=@AccountId AND `ServerId`=@ServerId AND `ActorId`=@ActorId",
             connection, transaction);
-        AddRoleParameters(command, role, mutable);
+        AddRoleParameters(command, role, MutableRoleFields);
         command.Parameters.AddWithValue("@Id", role.Id);
         command.Parameters.AddWithValue("@AccountId", role.AccountId);
         command.Parameters.AddWithValue("@ServerId", role.ServerId);

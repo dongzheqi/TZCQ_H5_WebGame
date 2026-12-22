@@ -14,7 +14,7 @@ public sealed partial class NetworkEngine
         foreach (CombatEffectInfo effect in state.Effects.Values)
         {
             if (effect.ExpiresAt <= now || !CombatEffectHelper.HasParent(state, effect) ||
-                !config.Table("EffectsConfig").TryGetProperty(effect.Id.ToString(), out JsonElement entry) ||
+                !config.TryEntry("EffectsConfig", effect.Id, out JsonElement entry) ||
                 CombatEffectHelper.Number(entry, "type") != 4 ||
                 !entry.TryGetProperty("args", out JsonElement args))
                 continue;

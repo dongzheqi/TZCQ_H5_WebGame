@@ -44,7 +44,7 @@ internal static class LevelGrowthHelper
     /// <param name="config">固定配置。</param><param name="type">已实现的成长类型。</param>
     /// <returns>该类型的id到等级配置。</returns>
     internal static JsonElement Branches(GameConfig config, int type) =>
-        config.Table("LevelTemplate" + type).GetProperty(type.ToString(CultureInfo.InvariantCulture));
+        config.Entry("LevelTemplate" + type, type);
 
     /// <summary>校验配置中的全部已保存成长事实，不迁移、不忽略非法的负数或越界分支。</summary>
     /// <param name="role">待重算角色。</param><param name="config">固定配置。</param>
@@ -127,7 +127,7 @@ internal static class LevelGrowthHelper
                 throw new GameplayException("该飞剑分支或激活方式尚未开放。");
         }
         // 配置入口与手写例外共用系统事实，避免只在客户端隐藏入口却允许伪造请求。
-        JsonElement baseConfig = config.Table("LevelTypeBaseConfig").GetProperty(type.ToString(CultureInfo.InvariantCulture));
+        JsonElement baseConfig = config.Entry("LevelTypeBaseConfig", type);
         int sysLimit = CombatEffectHelper.Number(baseConfig, "sysLimit");
         if (sysLimit > 0 && !role.Game.OpenSystems.Contains(sysLimit))
             throw new GameplayException("该成长系统尚未开启。");
@@ -174,7 +174,7 @@ internal static class LevelGrowthHelper
         int specType = CombatEffectHelper.Number(current, "specType");
         int reduction = specType == 0 ? 0 : PrivilegeHelper.SpecialAttributes(role, config).GetValueOrDefault(specType);
         JsonElement reductions = default;
-        if (reduction > 0 && config.Table("AttrPowerConfig").TryGetProperty("2", out JsonElement specialPower) &&
+        if (reduction > 0 && config.TryEntry("AttrPowerConfig", 2, out JsonElement specialPower) &&
             specialPower.TryGetProperty(specType.ToString(CultureInfo.InvariantCulture), out JsonElement power))
             power.TryGetProperty("reduceItem", out reductions);
         RewardHelper.Consume(role, config, RewardHelper.Read(costs).Select(cost =>
@@ -253,12 +253,12 @@ internal static class LevelGrowthHelper
         if (current.TryGetProperty("taskLimit", out JsonElement tasks) &&
             !GameplayConditionHelper.TaskLimitsSatisfied(role, config, tasks))
             throw new GameplayException("尚未完成该成长的前置任务。");
-        JsonElement baseConfig = config.Table("LevelTypeBaseConfig").GetProperty(type.ToString(CultureInfo.InvariantCulture));
+        JsonElement baseConfig = config.Entry("LevelTypeBaseConfig", type);
         int totalLimit = CombatEffectHelper.Number(baseConfig, "totalLvLimit");
         if (totalLimit > 0 && Branches(config, type).EnumerateObject().Sum(branch =>
                 Level(role, type, int.Parse(branch.Name, CultureInfo.InvariantCulture))) >= totalLimit)
             throw new GameplayException("该成长的总分配等级已达上限。");
-        if (config.Table("LevelTypeIdConfig").TryGetProperty(type.ToString(CultureInfo.InvariantCulture), out JsonElement ids) &&
+        if (config.TryEntry("LevelTypeIdConfig", type, out JsonElement ids) &&
             ids.TryGetProperty(id.ToString(CultureInfo.InvariantCulture), out JsonElement idConfig) &&
             idConfig.TryGetProperty("unLockLimit", out JsonElement unlock))
             RequireLevels(role, unlock);
@@ -365,7 +365,7 @@ internal static class LevelGrowthHelper
     {
         foreach (int type in Types)
         {
-            if (!config.Table("LevelTypeSuitConfig").TryGetProperty(type.ToString(CultureInfo.InvariantCulture), out JsonElement groups))
+            if (!config.TryEntry("LevelTypeSuitConfig", type, out JsonElement groups))
                 continue;
             int[] levels = Branches(config, type).EnumerateObject().Select(branch =>
                 Level(role, type, int.Parse(branch.Name, CultureInfo.InvariantCulture))).OrderDescending().ToArray();

@@ -76,7 +76,7 @@ internal static partial class FlyingSwordAdventureHelper
     private static int RandomPanguItem(RoleInfo role, GameConfig config)
     {
         var groups = Enumerable.Range(2010701, 38).Where(id =>
-                config.Table("EquipConfig").TryGetProperty(id.ToString(CultureInfo.InvariantCulture), out _) &&
+                config.TryEntry("EquipConfig", id, out _) &&
                 RewardItemAllowed(role, config, id) && ItemPosition(config, id) is >= 725 and <= 730)
             .GroupBy(id => AppearanceConfigHelper.Int(Row(config, "ItemConfig", id), "itemRank"))
             .OrderBy(group => group.Key).ToArray();

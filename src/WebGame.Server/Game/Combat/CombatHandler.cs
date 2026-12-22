@@ -132,7 +132,8 @@ public sealed partial class NetworkEngine
         int method = BinaryPrimitives.ReadInt32LittleEndian(body);
         if (method is not (0 or 1))
             throw new GameplayException("该复活方式不属于当前地图的可用分支。");
-        RoleInfo role = roles.Get(session);
+        // 复活入口已持账号门，只读当前权威状态，不再复制整角色。
+        RoleInfo role = roles.Peek(session);
         if (role.Hp > 0)
             return;
         if (await TryReviveStrongerTreasureAsync(session, method))
@@ -183,7 +184,8 @@ public sealed partial class NetworkEngine
             requested[index] = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(2 + index * 4));
         if (requested.Distinct().Count() != count)
             throw new InvalidDataException("拾取请求含重复地面编号。");
-        RoleInfo before = roles.Get(session);
+        // 拾取高频路径直接读取权威引用判断距离和场景，提交后旧引用保持原基线。
+        RoleInfo before = roles.Peek(session);
         if (before.Hp <= 0)
             throw new GameplayException("角色死亡后不能拾取。");
         int automaticRange = AutomaticPickRange(before);
@@ -223,14 +225,17 @@ public sealed partial class NetworkEngine
         }
         finally { combatGate.Release(); }
         // 预留已在场景门内完成，内存推进与客户端同步期间不持有场景门。
-        (RoleInfo Before, RoleInfo After) applied;
+        // 只复制拾取会改动的模块作为差分基线和失败回滚依据，避免克隆整份角色。
+        RoleInfo baseline = PickupBaseline(roles.Peek(session));
+        RoleInfo after;
         try
         {
             try
             {
-                // 拾取奖励只推进内存候选，由周期存档写回；首获等公共事实由该方法内部回退同步提交。
-                applied = await ApplyMemoryProgressAsync(session, candidate =>
+                // 拾取直接原地修改权威缓存，周期存档负责写回；异常时按局部基线恢复。
+                after = roles.MutateRuntime(session, candidate =>
                 {
+                    candidate.Game.ExperienceGain = 0;
                     foreach (GroundItemInfo item in available)
                     {
                         if (!candidate.Game.Claims.Add(item.SettlementClaim))
@@ -256,6 +261,25 @@ public sealed partial class NetworkEngine
                                 new GameplayEvent("monster-loot", item.ItemId, 1, item.SceneId));
                         }
                     }
+                    // 红包自动开启与飞剑自动领取是特权行为，拾取路径也必须即时结算。
+                    RedPacketHelper.ProcessAutoOpen(candidate, config);
+                    FlyingSwordHelper.ProcessPending(candidate, config);
+                    // 拾取奖励可能跨级；升级时原地刷新系统和面板。
+                    if ((long)candidate.Level + candidate.Game.ExtraLevel > (long)baseline.Level + baseline.Game.ExtraLevel)
+                    {
+                        GameplayEventHelper.Refresh(candidate, config);
+                        RoleAttrHelper.Recalculate(candidate, config);
+                        candidate.Hp = candidate.HpMax;
+                        candidate.Mp = candidate.MpMax;
+                        candidate.Game.Attributes[0] = candidate.Hp;
+                        candidate.Game.Attributes[1] = candidate.Mp;
+                    }
+                    // 天劫期间禁止任何回血，升级回满也不能绕过试炼规则。
+                    if (MainlandTrialIsActive(session) && candidate.Hp > baseline.Hp)
+                    {
+                        candidate.Hp = Math.Min(baseline.Hp, candidate.HpMax);
+                        candidate.Game.Attributes[0] = candidate.Hp;
+                    }
                 });
             }
             catch (SaveUncertainException)
@@ -265,6 +289,8 @@ public sealed partial class NetworkEngine
             }
             catch
             {
+                // 原地推进失败时从局部基线恢复角色，避免背包/首获等半改状态留在权威缓存。
+                roles.MutateRuntime(session, role => RestorePickupBaseline(role, baseline));
                 await combatGate.WaitAsync();
                 try
                 {
@@ -274,8 +300,11 @@ public sealed partial class NetworkEngine
                 finally { combatGate.Release(); }
                 throw;
             }
-            // 背包和货币差分立即下发，数据库写入不再占用拾取路径。
-            await NotifyCommittedGameplayAsync(session, applied.Before, applied.After);
+            // 拾取差分排入后台通知队列，先释放账号门让后续攻击及时回包。
+            EnqueueCommittedGameplayNotification(session, baseline, after);
+            // 首获公共预留涉及全局门和公共账本，命中时转后台执行，不阻塞拾取与后续攻击。
+            if (NeedsFirstAchievementReservation(baseline, after))
+                EnqueuePickupFirstAchievements(session, baseline, after);
             await combatGate.WaitAsync();
             try
             {
@@ -294,6 +323,59 @@ public sealed partial class NetworkEngine
             foreach (GroundItemInfo item in available)
                 item.SettlementInFlight = false;
         }
+    }
+
+    /// <summary>复制拾取可能改动的模块作为差分基线与失败回滚依据，避免克隆整份角色。</summary>
+    /// <param name="role">拾取前权威角色。</param>
+    /// <returns>可变模块独立、其余模块共享只读引用的局部快照。</returns>
+    private static RoleInfo PickupBaseline(RoleInfo role)
+    {
+        // 外壳与战斗/属性层复制，未涉及模块共享引用让后台差分自动跳过。
+        RoleInfo baseline = role.ShallowClone();
+        baseline.Combat = role.Combat.Clone();
+        baseline.AttributeLayers = role.AttributeLayers.Clone();
+        baseline.SkillCooldownEnds = new(role.SkillCooldownEnds);
+        RoleGameState game = role.Game.ShallowClone();
+        // 拾取奖励、事件与自动领取可能改动的集合全部独立复制。
+        game.Items = role.Game.Items.Select(item => item.Clone()).ToList();
+        game.Currencies = role.Game.Currencies.Select(currency => currency.Clone()).ToList();
+        game.Tasks = role.Game.Tasks.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+        game.Claims = [.. role.Game.Claims];
+        game.OpenSystems = [.. role.Game.OpenSystems];
+        game.Counters = new(role.Game.Counters);
+        game.Attributes = new(role.Game.Attributes);
+        game.Activities = role.Game.Activities.Clone();
+        game.RedPackets = role.Game.RedPackets.Clone();
+        game.RedPacketActivities = role.Game.RedPacketActivities.Clone();
+        game.FlyingSword = role.Game.FlyingSword.Clone();
+        game.FirstAchievements = role.Game.FirstAchievements.Clone();
+        game.Dress = role.Game.Dress.Clone();
+        game.Titles = role.Game.Titles.Clone();
+        game.Collection = role.Game.Collection.Clone();
+        game.OfflineHangup = role.Game.OfflineHangup.Clone();
+        game.AscensionRoad = role.Game.AscensionRoad.Clone();
+        game.CountryWarPass = role.Game.CountryWarPass.Clone();
+        baseline.Game = game;
+        return baseline;
+    }
+
+    /// <summary>原地推进失败时从局部基线恢复角色，避免半改状态污染权威缓存。</summary>
+    /// <param name="role">需要恢复的权威角色。</param>
+    /// <param name="baseline">拾取前局部快照。</param>
+    private static void RestorePickupBaseline(RoleInfo role, RoleInfo baseline)
+    {
+        // 只恢复拾取会修改的字段和模块，未复制模块未被改动。
+        role.Game = baseline.Game;
+        role.Combat = baseline.Combat;
+        role.AttributeLayers = baseline.AttributeLayers;
+        role.SkillCooldownEnds = baseline.SkillCooldownEnds;
+        role.Hp = baseline.Hp;
+        role.HpMax = baseline.HpMax;
+        role.Mp = baseline.Mp;
+        role.MpMax = baseline.MpMax;
+        role.Level = baseline.Level;
+        role.Exp = baseline.Exp;
+        role.PublicAttackCooldownEnd = baseline.PublicAttackCooldownEnd;
     }
 
     /// <summary>依据当前副本和有效拾取特权恢复客户端自动拾取范围，禁止地图仍保留手动近距拾取。</summary>
@@ -746,7 +828,7 @@ public sealed partial class NetworkEngine
         foreach ((int itemId, int count) in candidates)
         {
             if (count is < 1 or > 1000 ||
-                !config.Table("ItemConfig").TryGetProperty(itemId.ToString(), out JsonElement item))
+                !config.TryEntry("ItemConfig", itemId, out JsonElement item))
             {
                 WarnDrop($"掉落 {itemId} 停用：数量或物品配置无效。");
                 continue;

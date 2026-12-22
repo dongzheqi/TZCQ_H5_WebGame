@@ -7,6 +7,9 @@ public sealed partial class NetworkEngine
 {
     private readonly ConcurrentDictionary<int, OfflineHangupInfo> offlineHangupPool = [];
     private readonly ConcurrentDictionary<Guid, OfflineRobotRuntime> offlineRobots = [];
+    private readonly ConcurrentDictionary<int, long> dirtyOfflineHangups = [];
+    private readonly ConcurrentDictionary<int, long> pendingOfflineHangupDeletes = [];
+    private readonly ConcurrentDictionary<int, long> offlineHangupGenerations = [];
     private CancellationTokenSource? offlineHangupStop;
     private Task offlineHangupScanTask = Task.CompletedTask;
 
@@ -24,7 +27,8 @@ public sealed partial class NetworkEngine
                 record.ServerId != settings.ServerId || record.OfflineAtUnixSeconds <= 0 ||
                 record.Status is not ("Waiting" or "Running" or "Paused"))
                 throw new InvalidDataException("离线机器人池记录无效。");
-            PublishOfflineHangup(record);
+            // 启动恢复的数据来自数据库，不重复标记待写回。
+            PublishOfflineHangup(record, markDirty: false);
         }
         offlineHangupStop = new CancellationTokenSource();
         offlineHangupScanTask = RunOfflineHangupScanAsync(offlineHangupStop.Token);
@@ -50,7 +54,7 @@ public sealed partial class NetworkEngine
         finally
         {
             offlineRobots.Clear();
-            offlineHangupPool.Clear();
+            // 保留离线内存池供停服最终周期写回使用，停止扫描后不再变更准入。
             stop.Dispose();
             offlineHangupStop = null;
         }
@@ -96,21 +100,23 @@ public sealed partial class NetworkEngine
             if (stopping || token.IsCancellationRequested || accounts.ContainsKey(accountId) ||
                 !offlineHangupPool.TryGetValue(accountId, out OfflineHangupInfo? current))
                 return;
-            // 旧退出联合事务未完成时不能启动下一代；确认后重新读取可能已更新的池代数。
-            SaveAccount(accountId);
-            if (!offlineHangupPool.TryGetValue(accountId, out current))
-                return;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            // 检查事实同样先落库再发布；没有准确会话的历史Running不代表正在补算战斗。
+            // 检查事实只更新内存池并标记待写回；没有准确会话的历史Running不代表正在补算战斗。
             current = current.Clone();
             current.LastCheckedAtUnixSeconds = now;
             if (current.Status == "Running") current.Status = "Waiting";
-            repository.UpsertOfflineHangup(current);
             PublishOfflineHangup(current);
             if (now - current.OfflineAtUnixSeconds < OfflineHangupHelper.WaitingSeconds) return;
-            // DB读取失败不能降级为空角色，缓存中的未保存状态仍具有优先权。
-            RoleInfo? role = roles.Merge(accountId, repository.GetRoles(accountId, settings.ServerId))
-                .SingleOrDefault(value => value.ActorId == current.ActorId);
+            // 优先读取内存缓存，只有离线角色尚未缓存时才查询数据库。
+            RoleInfo? role = roles.Find(current.ActorId);
+            if (role is null || role.AccountId != accountId)
+            {
+                role = roles.Merge(accountId, repository.GetRoles(accountId, settings.ServerId))
+                    .SingleOrDefault(value => value.ActorId == current.ActorId);
+                // 首次读取的离线干净快照写入缓存，后续扫描不再重复查库。
+                if (role is not null)
+                    roles.CachePersisted(role);
+            }
             if (role is null || !OfflineHangupHelper.Eligible(role)) return;
             RoleAttrHelper.Recalculate(role, config);
             if (stopping || token.IsCancellationRequested) return;
@@ -127,7 +133,7 @@ public sealed partial class NetworkEngine
             if (timeFull || role.Game.OfflineHangup.Items.Count >= OfflineHangupHelper.Capacity)
             {
                 current.Status = "Paused";
-                repository.UpsertOfflineHangup(current);
+                // 暂停状态只更新内存池，由周期时钟统一写回数据库。
                 PublishOfflineHangup(current);
                 return;
             }
@@ -138,7 +144,7 @@ public sealed partial class NetworkEngine
             running.BatchId = Guid.NewGuid().ToString("N");
             running.Status = "Running";
             running.LastCheckedAtUnixSeconds = now;
-            repository.UpsertOfflineHangup(running);
+            // 准入事实先发布到内存池，持久化由周期时钟统一完成。
             PublishOfflineHangup(running);
             created = new ClientSession
             {
@@ -230,18 +236,72 @@ public sealed partial class NetworkEngine
         return result;
     }
 
-    /// <summary>只发布已经保存成功的池事实，不覆盖更新代数。</summary>
-    /// <param name="record">已完成事务的池记录。</param>
-    private void PublishOfflineHangup(OfflineHangupInfo record) =>
-        offlineHangupPool.AddOrUpdate(record.AccountId, _ => record.Clone(),
+    /// <summary>发布内存池事实并按需标记待写回，不覆盖更新代数。</summary>
+    /// <param name="record">最新池记录。</param>
+    /// <param name="markDirty">为真时标记该账号记录需要周期写回数据库。</param>
+    private void PublishOfflineHangup(OfflineHangupInfo record, bool markDirty = true)
+    {
+        OfflineHangupInfo accepted = offlineHangupPool.AddOrUpdate(record.AccountId, _ => record.Clone(),
             (_, previous) => previous.Generation > record.Generation ? previous : record.Clone());
+        // 历史代数只增不减，避免登录删除后新断线生成更小代数被数据库旧行拒绝。
+        offlineHangupGenerations.AddOrUpdate(record.AccountId, record.Generation,
+            (_, previous) => Math.Max(previous, record.Generation));
+        // 只有本次记录确实成为内存池当前版本时才标记待写回。
+        if (markDirty && accepted.Generation == record.Generation)
+            dirtyOfflineHangups[record.AccountId] = record.Generation;
+    }
 
-    /// <summary>真人持账号门删除持久池成功后撤销内存准入资格。</summary>
-    /// <param name="accountId">准确真人账号。</param>
-    private void RemoveOfflineHangup(int accountId) => offlineHangupPool.TryRemove(accountId, out _);
+    /// <summary>由周期时钟将离线池变更与删除写回数据库，失败保留待写标记供下轮重试。</summary>
+    /// <param name="failures">接收离线池写回错误。</param>
+    private void FlushOfflineHangupChanges(List<Exception> failures)
+    {
+        // 先按准确代数删除登录撤销的旧池记录，避免旧记录覆盖新离线轮次。
+        foreach (KeyValuePair<int, long> pair in pendingOfflineHangupDeletes.ToArray())
+        {
+            try
+            {
+                repository.DeleteOfflineHangup(settings.ServerId, pair.Key, pair.Value);
+                if (pendingOfflineHangupDeletes.TryGetValue(pair.Key, out long current) && current == pair.Value)
+                    pendingOfflineHangupDeletes.TryRemove(pair.Key, out _);
+            }
+            catch (Exception ex)
+            {
+                UIMessage.SendLogger($"离线池删除失败，待下轮重试：{ex.GetType().Name}，{ex.Message}");
+                failures.Add(new InvalidOperationException($"账号 {pair.Key} 离线池删除失败。", ex));
+            }
+        }
+        // 再写回仍留在内存池中的最新等待、运行或暂停事实。
+        foreach (KeyValuePair<int, long> pair in dirtyOfflineHangups.ToArray())
+        {
+            if (!offlineHangupPool.TryGetValue(pair.Key, out OfflineHangupInfo? record))
+            {
+                // 记录已被登录撤销时移除脏标记，避免下轮重复处理。
+                if (dirtyOfflineHangups.TryGetValue(pair.Key, out long stale) && stale == pair.Value)
+                    dirtyOfflineHangups.TryRemove(pair.Key, out _);
+                continue;
+            }
+            try
+            {
+                repository.UpsertOfflineHangup(record);
+                // 仅当写回期间没有产生更新代数时才清除脏标记。
+                if (dirtyOfflineHangups.TryGetValue(pair.Key, out long current) && current == record.Generation)
+                    dirtyOfflineHangups.TryRemove(pair.Key, out _);
+            }
+            catch (Exception ex)
+            {
+                UIMessage.SendLogger($"离线池写回失败，待下轮重试：{ex.GetType().Name}，{ex.Message}");
+                failures.Add(new InvalidOperationException($"账号 {pair.Key} 离线池写回失败。", ex));
+            }
+        }
+    }
 
-    /// <summary>读取当前持久池代数，用于真人接管精确删除旧机器人记录。</summary>
-    /// <param name="accountId">目标账号。</param><returns>已发布代数，无记录返回零。</returns>
-    private long OfflineHangupGeneration(int accountId) =>
-        offlineHangupPool.TryGetValue(accountId, out OfflineHangupInfo? record) ? record.Generation : 0;
+    /// <summary>读取当前内存池代数，用于真人接管精确删除旧机器人记录。</summary>
+    /// <param name="accountId">目标账号。</param><returns>已发布代数，无记录返回历史代数或零。</returns>
+    private long OfflineHangupGeneration(int accountId)
+    {
+        // 内存池存在时直接返回当前记录代数。
+        if (offlineHangupPool.TryGetValue(accountId, out OfflineHangupInfo? record))
+            return record.Generation;
+        return offlineHangupGenerations.TryGetValue(accountId, out long generation) ? generation : 0;
+    }
 }

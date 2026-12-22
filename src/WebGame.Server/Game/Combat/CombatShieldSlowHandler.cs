@@ -87,7 +87,8 @@ public sealed partial class NetworkEngine
             peer.ActorId == source.ActorId && IsCombatOwner(peer));
         if (owner is null)
             return false;
-        RoleInfo defender = roles.Get(owner);
+        // 参与者账号门已锁定，只读权威盾状态，不再为减速校验克隆整角色。
+        RoleInfo defender = roles.Peek(owner);
         return defender.Hp > 0 && defender.InstanceId == source.InstanceId &&
             defender.MapId == source.MapId &&
             SceneOwnerActorId(defender) == source.SceneOwnerActorId &&

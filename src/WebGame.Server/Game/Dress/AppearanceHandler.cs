@@ -199,7 +199,7 @@ public sealed partial class NetworkEngine
                 AppearanceConfigHelper.Int(AppearanceConfigCache.For(config).Dresses[id], "index") == index)
             {
                 AppearanceGrowthHelper.ClaimAttribute(
-                    config.Table("TaskTemplateAddUpConfig").GetProperty(index.ToString(CultureInfo.InvariantCulture)), state);
+                    config.Entry("TaskTemplateAddUpConfig", index), state);
                 return;
             }
         foreach (int id in role.Game.Titles.Activated.Keys.Where(id => TitleHelper.IsActive(role, id)))
@@ -209,7 +209,7 @@ public sealed partial class NetworkEngine
                 AppearanceConfigHelper.Int(AppearanceConfigCache.For(config).Titles[id], "index") == index)
             {
                 AppearanceGrowthHelper.ClaimAttribute(
-                    config.Table("TaskTemplateAddUpConfig").GetProperty(index.ToString(CultureInfo.InvariantCulture)), state);
+                    config.Entry("TaskTemplateAddUpConfig", index), state);
                 return;
             }
         throw new GameplayException("角色没有该累计成长任务。");

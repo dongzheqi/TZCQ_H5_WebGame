@@ -61,8 +61,7 @@ public sealed partial class NetworkEngine
         Math.Abs((long)role.X - monster.Spawn.X) <= 12 && Math.Abs((long)role.Y - monster.Spawn.Y) <= 8 &&
         IsStrengthRewardMonster(monster) &&
         CombatEffectHelper.Number(config.GetMap(role.InstanceId, role.MapId).InstanceDefinition, "hiddenWeapon") == 1 &&
-        CombatEffectHelper.Number(config.Table("MonstersConfig")
-            .GetProperty(monster.Spawn.MonsterId.ToString()), "hiddenWeapon") == 1;
+        CombatEffectHelper.Number(config.Entry("MonstersConfig", monster.Spawn.MonsterId), "hiddenWeapon") == 1;
 
     /// <summary>秒杀特权只扩展大陆和明确BOSS类型，不绕过地图、场景归属与目标保护。</summary>
     /// <param name="role">当前角色。</param><param name="monster">已通过普通飞剑资格的目标。</param>
@@ -97,12 +96,20 @@ public sealed partial class NetworkEngine
         role = roles.MutateRuntime(session, candidate => candidate.Combat.FlyingSwordEnds[sword] = checked(now + interval));
         long unix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         bool dance = role.Game.FlyingSword.SwordDanceEndAt > unix;
-        if (!dance && FlyingSwordCombatHelper.HasPrivilege(role, 399) &&
+        // 剑荡冷却缺省60秒，配置缺失或非法时仍按默认冷却执行。
+        int cooldownSeconds = FlyingSwordAdventureHelper.Rules.TryGetProperty("swordDanceCooldownSeconds",
+            out JsonElement cooldownRule) && cooldownRule.TryGetInt32(out int configuredCooldown) &&
+            configuredCooldown > 0 ? configuredCooldown : 60;
+        bool cooldownReady = role.Game.FlyingSword.SwordDanceCooldownEndAt <= unix;
+        if (!dance && cooldownReady && FlyingSwordCombatHelper.HasPrivilege(role, 399) &&
             Random.Shared.Next(100) < FlyingSwordAdventureHelper.Rules.GetProperty("swordDanceRate").GetInt32())
         {
-            // 剑舞截止只是运行时状态，内存发布并立即差分，随60秒存档写回，避免每8秒一次落库。
-            (RoleInfo Before, RoleInfo After) applied = await ApplyMemoryProgressAsync(session,
-                candidate => candidate.Game.FlyingSword.SwordDanceEndAt = checked(unix + 8));
+            // 剑舞截止与冷却截止只改内存并立即差分，随周期存档写回，避免高频落库。
+            (RoleInfo Before, RoleInfo After) applied = await ApplyMemoryProgressAsync(session, candidate =>
+            {
+                candidate.Game.FlyingSword.SwordDanceEndAt = checked(unix + 8);
+                candidate.Game.FlyingSword.SwordDanceCooldownEndAt = checked(unix + cooldownSeconds);
+            });
             role = applied.After;
             await NotifyCommittedGameplayAsync(session, applied.Before, applied.After);
             dance = true;
@@ -168,13 +175,14 @@ public sealed partial class NetworkEngine
     private async Task ApplyFlyingSwordAdventuresOwnedAsync(ClientSession session, MonsterInfo target,
         ClientSession[] peers, long now, decimal originalDamage)
     {
-        RoleInfo role = roles.Get(session);
+        // 飞剑命中路径已持来源账号门，直接读取权威角色，不再每次奇遇判定克隆整角色。
+        RoleInfo role = roles.Peek(session);
         HashSet<int> visited = [];
         foreach ((int adventure, int effect) in new[] { (7, 273000), (8, 274000), (9, 275000), (10, 276000), (46, 277000) })
             if (FlyingSwordAdventureHelper.Has(role, adventure))
                 await ApplyFlyingSwordAdventureEffectOwnedAsync(session, target, peers, now,
                     originalDamage, effect, visited);
-        role = roles.Get(session);
+        role = roles.Peek(session);
         if (target.Hp <= 0 || target.Reserved || role.Hp <= 0) return;
         if (FlyingSwordCombatHelper.IsMidday(role) && IsBossMonster(target) &&
             role.Combat.FlyingSwordEnds.GetValueOrDefault(430000) <= now &&
@@ -191,7 +199,7 @@ public sealed partial class NetworkEngine
         if (land is < 1 or >= 10) return;
         foreach (int adventure in Enumerable.Range(70, 6))
         {
-            role = roles.Get(session);
+            role = roles.Peek(session);
             int effect = 281000 + (adventure - 70) * 1000;
             if (target.Hp <= 0 || target.Reserved || role.Hp <= 0) break;
             if (!FlyingSwordAdventureHelper.Has(role, adventure) ||
@@ -228,11 +236,11 @@ public sealed partial class NetworkEngine
         ClientSession[] peers, long now, decimal damage, int effect, HashSet<int> visited,
         bool guaranteed = false, bool echo = true)
     {
-        RoleInfo role = roles.Get(session);
+        RoleInfo role = roles.Peek(session);
         if (target.Hp <= 0 || target.Reserved || role.Hp <= 0 || visited.Contains(effect) ||
             !guaranteed && role.Combat.FlyingSwordEnds.GetValueOrDefault(effect) > now) return;
-        JsonElement definition = config.Table("EffectsConfig").GetProperty(effect.ToString());
-        JsonElement skill = config.Table("SkillsConfig").GetProperty(effect.ToString());
+        JsonElement definition = config.Entry("EffectsConfig", effect);
+        JsonElement skill = config.Entry("SkillsConfig", effect);
         int rate = CombatEffectHelper.Number(definition, "probabilityBuff",
             CombatEffectHelper.Number(skill.GetProperty("passive"), "rate", 10000));
         if (FlyingSwordAdventureHelper.Has(role, 34)) rate += 1000;
@@ -243,7 +251,7 @@ public sealed partial class NetworkEngine
         // 只记录真正触发的效果，前面的随机未中不能阻止本击稍后的明确保证联动。
         visited.Add(effect);
         int desc = CombatEffectHelper.Number(skill, "desc", effect);
-        int cooldown = CombatEffectHelper.Number(config.Table("SkillsDescConfig").GetProperty(desc.ToString()), "cd");
+        int cooldown = CombatEffectHelper.Number(config.Entry("SkillsDescConfig", desc), "cd");
         role = roles.MutateRuntime(session, candidate => candidate.Combat.FlyingSwordEnds[effect] = now + cooldown);
         if (effect == 276000)
         {

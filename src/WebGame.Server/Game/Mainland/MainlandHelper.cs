@@ -29,7 +29,7 @@ internal static class MainlandHelper
     /// <returns>已唤醒且服务已初始化时为真。</returns>
     public static bool IsPillarFinished(GameConfig config, int id) =>
         publicStates.TryGetValue(config, out MainlandPublicState? state) &&
-        config.Table("LandPreheatRewardConfig").TryGetProperty(id.ToString(), out JsonElement pillar) &&
+        config.TryEntry("LandPreheatRewardConfig", id, out JsonElement pillar) &&
         state.Progress(id) >= Int(pillar, "allCount");
 
     /// <summary>真实切图成功候选内登记到访大陆，累计最高大陆事实不因回城降低。</summary>
@@ -69,7 +69,7 @@ internal static class MainlandHelper
         if (type > 0)
         {
             int level = role.Game.Counters.GetValueOrDefault($"mainland:level:{type}");
-            JsonElement rows = config.Table("LandMainlineLvConfig").GetProperty(type.ToString());
+            JsonElement rows = config.Entry("LandMainlineLvConfig", type);
             return !rows.TryGetProperty((level + 1).ToString(), out _) ? 1 : 0;
         }
         if (merge > 0)
@@ -84,7 +84,7 @@ internal static class MainlandHelper
     public static bool Upgrade(RoleInfo role, GameConfig config, int type)
     {
         RequireCurrent(role, config, "type", type);
-        JsonElement rows = config.Table("LandMainlineLvConfig").GetProperty(type.ToString());
+        JsonElement rows = config.Entry("LandMainlineLvConfig", type);
         int level = role.Game.Counters.GetValueOrDefault($"mainland:level:{type}");
         if (!rows.TryGetProperty(level.ToString(), out JsonElement row) ||
             !rows.TryGetProperty((level + 1).ToString(), out _))
@@ -114,7 +114,7 @@ internal static class MainlandHelper
     public static void Invest(RoleInfo role, GameConfig config, int index, int part)
     {
         RequireCurrent(role, config, "type1", index);
-        JsonElement row = config.Table("LandMainlineMergeConfig").GetProperty(index.ToString());
+        JsonElement row = config.Entry("LandMainlineMergeConfig", index);
         string key = $"mainland:invest:{index}:{part}";
         if (role.Game.Claims.Contains(key))
             return;
@@ -134,7 +134,7 @@ internal static class MainlandHelper
         RequireCurrent(role, config, "type1", index);
         if (role.Game.Counters.GetValueOrDefault($"mainland:merge:{index}") > 0)
             return;
-        JsonElement row = config.Table("LandMainlineMergeConfig").GetProperty(index.ToString());
+        JsonElement row = config.Entry("LandMainlineMergeConfig", index);
         for (int part = 1; part <= 3; part++)
             if (!role.Game.Claims.Contains($"mainland:invest:{index}:{part}"))
                 throw new GameplayException("请先完成三项觉醒投资。");

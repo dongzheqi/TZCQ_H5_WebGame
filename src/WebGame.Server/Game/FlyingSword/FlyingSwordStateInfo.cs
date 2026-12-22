@@ -25,6 +25,8 @@ public sealed class FlyingSwordStateInfo
     public int ExperienceRemainder;
     /// <summary>剑荡八荒实际结束的UTC Unix秒，重登不重新计时。</summary>
     public long SwordDanceEndAt;
+    /// <summary>剑荡八荒下次允许触发的UTC Unix秒，默认触发后冷却60秒，重登不重置。</summary>
+    public long SwordDanceCooldownEndAt;
     /// <summary>已学习的太虚斩魄技能等级，零表示尚未学习；永久保留，不随段位重置。</summary>
     public int ZhanPoLevel;
     /// <summary>个人经验球上限的永久加成，由21502005至21502007获得即累计。</summary>
@@ -43,6 +45,7 @@ public sealed class FlyingSwordStateInfo
         AwardedLevels = [.. AwardedLevels], Day = Day,
         SelfClaimedExperience = SelfClaimedExperience, AutoClaimedExperience = AutoClaimedExperience,
         ExperienceRemainder = ExperienceRemainder, SwordDanceEndAt = SwordDanceEndAt,
+        SwordDanceCooldownEndAt = SwordDanceCooldownEndAt,
         ZhanPoLevel = ZhanPoLevel, SelfBallCapacityBonus = SelfBallCapacityBonus,
         GuildBallCapacityBonus = GuildBallCapacityBonus, Adventure = Adventure.Clone()
     };
@@ -55,7 +58,8 @@ public sealed class FlyingSwordStateInfo
             OverflowExperience < 0 || OverflowExperience > BagHelper.MaximumExactInteger ||
             Day < 0 || SelfClaimedExperience < 0 ||
             AutoClaimedExperience < 0 || ExperienceRemainder is < 0 or >= 100 ||
-            SwordDanceEndAt is < 0 or > int.MaxValue || ZhanPoLevel is < 0 or > 26 ||
+            SwordDanceEndAt is < 0 or > int.MaxValue || SwordDanceCooldownEndAt is < 0 or > int.MaxValue ||
+            ZhanPoLevel is < 0 or > 26 ||
             SelfBallCapacityBonus < 0 || GuildBallCapacityBonus < 0 ||
             AwardedLevels is null ||
             AwardedLevels.Any(level => level < 0 || level > Level) || Adventure is null)

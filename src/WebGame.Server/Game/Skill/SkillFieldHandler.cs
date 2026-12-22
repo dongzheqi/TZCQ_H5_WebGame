@@ -43,7 +43,7 @@ public sealed partial class NetworkEngine
             return false;
         try
         {
-            if (!config.Table("EffectsConfig").TryGetProperty(effectId.ToString(), out JsonElement effect) ||
+            if (!config.TryEntry("EffectsConfig", effectId, out JsonElement effect) ||
                 !effect.TryGetProperty("args", out JsonElement args) || args.ValueKind != JsonValueKind.Object ||
                 CombatEffectHelper.Number(effect, "duration") < 0 ||
                 CombatEffectHelper.Number(effect, "interval") < 0)
@@ -55,11 +55,11 @@ public sealed partial class NetworkEngine
                 return CombatEffectHelper.Number(effect, "duration") > 0 &&
                     CombatEffectHelper.Number(effect, "interval") > 0 &&
                     CanExecuteSkillClosure(CombatEffectHelper.Number(args, "a"), []);
+            int fieldTemplateId = CombatEffectHelper.Number(args, "a");
             if (type != 13 || !double.IsFinite(CombatEffectHelper.Value(args, "f", 1)) ||
                 CombatEffectHelper.Value(args, "f", 1) < 0 ||
                 CombatEffectHelper.Number(effect, "duration") <= 0 && CombatEffectHelper.Value(args, "b") <= 0 ||
-                !config.Table("MonstersConfig").TryGetProperty(
-                    CombatEffectHelper.Number(args, "a").ToString(), out JsonElement template) ||
+                !config.TryEntry("MonstersConfig", fieldTemplateId, out JsonElement template) ||
                 CombatEffectHelper.Number(template, "type") != 6 ||
                 !template.TryGetProperty("attrs", out JsonElement attributes) ||
                 attributes.ValueKind != JsonValueKind.Array)
@@ -79,8 +79,8 @@ public sealed partial class NetworkEngine
     /// <returns>完整技能号；AI缺失时为空。</returns>
     private int[] SkillFieldTemplateSkills(JsonElement template)
     {
-        if (!config.Table("AiCfgClient").TryGetProperty(
-                CombatEffectHelper.Number(template, "ai").ToString(), out JsonElement ai) ||
+        int aiId = CombatEffectHelper.Number(template, "ai");
+        if (!config.TryEntry("AiCfgClient", aiId, out JsonElement ai) ||
             !ai.TryGetProperty("skills", out JsonElement skills) || skills.ValueKind != JsonValueKind.Array)
             return [];
         int level = CombatEffectHelper.Number(template, "skillLevel");
@@ -98,7 +98,7 @@ public sealed partial class NetworkEngine
     {
         if (depth >= 8 || !CanExecuteSkillField(effectId) || !IsCombatOwner(owner))
             return;
-        JsonElement effect = config.Table("EffectsConfig").GetProperty(effectId.ToString());
+        JsonElement effect = config.Entry("EffectsConfig", effectId);
         JsonElement args = effect.GetProperty("args");
         int type = CombatEffectHelper.Number(effect, "type");
         SkillTarget? target = FindSkillTarget(context.Source, targetHandle, peers);
@@ -140,12 +140,11 @@ public sealed partial class NetworkEngine
         int group = CombatEffectHelper.Number(effect, "group", effectId);
         foreach (SkillFieldInfo previous in owned.Values.Where(value =>
                      value.TargetHandle == targetHandle && value.Type == type &&
-                     CombatEffectHelper.Number(config.Table("EffectsConfig").GetProperty(
-                         value.EffectId.ToString()), "group", value.EffectId) == group).ToArray())
+                     CombatEffectHelper.Number(config.Entry("EffectsConfig", value.EffectId), "group", value.EffectId) == group).ToArray())
             await RemoveSkillFieldOwnedAsync(previous, true, preserveArea: type == 7);
         int templateId = type == 13 ? CombatEffectHelper.Number(args, "a") : 0;
         int[] skills = type == 13
-            ? SkillFieldTemplateSkills(config.Table("MonstersConfig").GetProperty(templateId.ToString()))
+            ? SkillFieldTemplateSkills(config.Entry("MonstersConfig", templateId))
             : type == 19 ? [CombatEffectHelper.Number(args, "a")] : [];
         long handle = Interlocked.Increment(ref nextSkillFieldHandle);
         RoleInfo snapshot = context.Source.Clone();
@@ -195,9 +194,8 @@ public sealed partial class NetworkEngine
     private int SkillFieldInterval(SkillFieldInfo field, int skill)
     {
         if (field.Type == 19)
-            return Math.Max(100, CombatEffectHelper.Number(config.Table("EffectsConfig").GetProperty(
-                field.EffectId.ToString()), "interval"));
-        JsonElement entry = config.Table("SkillsConfig").GetProperty(skill.ToString());
+            return Math.Max(100, CombatEffectHelper.Number(config.Entry("EffectsConfig", field.EffectId), "interval"));
+        JsonElement entry = config.Entry("SkillsConfig", skill);
         return Math.Max(100, CombatEffectHelper.Number(SkillDescription(entry), "cd", 1000));
     }
 
@@ -237,7 +235,7 @@ public sealed partial class NetworkEngine
                 {
                     SkillId = skill, TargetHandle = 0, TargetX = field.X, TargetY = field.Y, Now = now
                 };
-                JsonElement entry = config.Table("SkillsConfig").GetProperty(skill.ToString());
+                JsonElement entry = config.Entry("SkillsConfig", skill);
                 SkillTarget? primary = SelectSkillTargets(tick, entry, null, peers).FirstOrDefault();
                 int cast = CombatEffectHelper.Number(entry, "castType", 2);
                 if (primary is null && cast is not (3 or 6 or 9))
@@ -254,7 +252,7 @@ public sealed partial class NetworkEngine
                 field.Casts.Add(runtime);
                 owner.SkillExecutions.Add(runtime);
                 await ExecuteSkillActionsAsync(owner, runtime, tick, script.Start(tick), peers, 0);
-                if (field.Removed || roles.Get(owner).Hp <= 0)
+                if (field.Removed || roles.Peek(owner).Hp <= 0)
                     break;
             }
         }
@@ -398,7 +396,7 @@ public sealed partial class NetworkEngine
         PacketHelper.Nested(output, 1, PacketHelper.Write(entity =>
         {
             RoleInfo role = field.Context.Source;
-            JsonElement template = config.Table("MonstersConfig").GetProperty(field.TemplateId.ToString());
+            JsonElement template = config.Entry("MonstersConfig", field.TemplateId);
             PacketHelper.Int(entity, 1, 3);
             PacketHelper.Double(entity, 2, field.Handle);
             PacketHelper.Double(entity, 3, field.TemplateId);

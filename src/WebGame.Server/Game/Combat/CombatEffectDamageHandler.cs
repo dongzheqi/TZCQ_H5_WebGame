@@ -8,7 +8,10 @@ public sealed partial class NetworkEngine
     /// <returns>具有原始归属与面板的独立角色快照。</returns>
     private static RoleInfo CombatEffectSource(CombatEffectInfo effect, RoleInfo fallback)
     {
-        RoleInfo source = fallback.Clone();
+        // 只复制外壳、战斗状态和玩法状态外壳，再替换为效果施加时的面板，避免每跳深拷贝整角色。
+        RoleInfo source = fallback.ShallowClone();
+        source.Combat = fallback.Combat.Clone();
+        source.Game = fallback.Game.ShallowClone();
         source.ActorId = effect.SourceActorId;
         source.AccountId = effect.SourceAccountId;
         source.Job = effect.SourceJob;
@@ -38,7 +41,7 @@ public sealed partial class NetworkEngine
             {
                 bool alive = target.Monster is MonsterInfo monsterTarget ? monsterTarget.Hp > 0 && !monsterTarget.Reserved :
                     target.Summon is SkillSummonInfo summonTarget ? summonTarget.Hp > 0 && !summonTarget.Removed :
-                    target.Session is ClientSession roleTarget && roles.Get(roleTarget).Hp > 0;
+                    target.Session is ClientSession roleTarget && roles.Peek(roleTarget).Hp > 0;
                 if (!alive)
                     break;
                 await SettleCombatEffectDamageOwnedAsync(owner, source, target, effect, perHit, peers, now, depth);
