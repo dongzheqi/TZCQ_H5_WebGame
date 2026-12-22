@@ -173,6 +173,18 @@ internal sealed class RoleCache
             return selector(entry.Role);
     }
 
+    /// <summary>在角色锁内执行只读投影，返回调用方新建的引用结果，不暴露可变角色对象。</summary>
+    /// <param name="actorId">角色编号。</param>
+    /// <param name="selector">只读投影委托，返回结果不能引用角色内部可变对象。</param>
+    /// <returns>角色存在时返回投影结果，否则为空。</returns>
+    public T? ReadValue<T>(long actorId, Func<RoleInfo, T> selector) where T : class
+    {
+        if (!_roles.TryGetValue(actorId, out Entry? entry))
+            return null;
+        lock (entry.Sync)
+            return selector(entry.Role);
+    }
+
     /// <summary>读取准确所有者对应的角色快照。</summary>
     /// <param name="session">当前所有者。</param><returns>独立角色快照。</returns>
     public RoleInfo Get(ClientSession session)
@@ -355,6 +367,38 @@ internal sealed class RoleCache
                 entry.Uncertain = role.Clone();
                 throw new SaveUncertainException(role, ex);
             }
+        }
+    }
+
+    /// <summary>发布离线角色候选并保留待保存标记，由周期存档统一写回数据库。</summary>
+    /// <param name="candidate">已完成校验和派生状态重算的独立离线候选。</param>
+    /// <returns>发布后的独立角色快照；不会将其标记为已持久化。</returns>
+    public RoleInfo PublishOfflineDirty(RoleInfo candidate)
+    {
+        Entry entry = _roles.GetOrAdd(candidate.ActorId, _ => new Entry { Role = candidate.Clone() });
+        lock (entry.Sync)
+        {
+            // 离线投递不能覆盖仍有会话、冻结提交或归属变化的角色。
+            if (entry.Owner is not null || entry.Uncertain is not null ||
+                entry.Role.AccountId != candidate.AccountId)
+                throw new InvalidOperationException("离线提交不能覆盖在线或待确认角色。");
+            entry.Role = candidate.Clone();
+            entry.Version++;
+            return entry.Role.Clone();
+        }
+    }
+
+    /// <summary>登记已从数据库读取的离线干净快照，后续扫描直接命中缓存避免重复查询。</summary>
+    /// <param name="role">数据库读取的完整角色快照。</param>
+    public void CachePersisted(RoleInfo role)
+    {
+        Entry entry = _roles.GetOrAdd(role.ActorId, _ => new Entry { Role = role.Clone() });
+        lock (entry.Sync)
+        {
+            // 只登记无在线所有者、无冻结提交且没有待保存变更的干净快照。
+            if (entry.Owner is not null || entry.Uncertain is not null || entry.Version != entry.SavedVersion)
+                return;
+            entry.Role = role.Clone();
         }
     }
 

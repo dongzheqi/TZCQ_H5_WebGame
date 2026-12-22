@@ -23,7 +23,7 @@ internal static class ActivityHelper
         if (IsOpen(role, config, 73))
         {
             state.SevenDayOpened = true;
-            int threshold = config.Table("ActivityType62_2Config").GetProperty("73")
+            int threshold = config.Entry("ActivityType62_2Config", 73)
                 .GetProperty("recharge").GetInt32();
             // UI明确以dayRmb+dayRmbCard检查今天真充，普通充值卡的dayRmbItem不能替代。
             // 达标后保存已解锁事实，避免跨日日累计归零又撤回此前获得的提前领取资格。
@@ -31,7 +31,7 @@ internal static class ActivityHelper
                 state.SevenDayUnlocked = true;
         }
         foreach (int id in new[] { 63, 64, 1221 })
-            foreach (JsonProperty entry in config.Table("ActivityType7Config").GetProperty(id.ToString())
+            foreach (JsonProperty entry in config.Entry("ActivityType7Config", id)
                 .EnumerateObject())
             {
                 int index = entry.Value.GetProperty("index").GetInt32();
@@ -45,7 +45,7 @@ internal static class ActivityHelper
                 };
                 state.Progress[Key(id, index)] = Math.Min(target, Math.Max(0, value));
             }
-        foreach (JsonProperty entry in config.Table("ActivityType7Config").GetProperty("62").EnumerateObject())
+        foreach (JsonProperty entry in config.Entry("ActivityType7Config", 62).EnumerateObject())
         {
             JsonElement rule = entry.Value;
             int index = rule.GetProperty("index").GetInt32();
@@ -53,10 +53,10 @@ internal static class ActivityHelper
             int count = 0;
             // 总目标采用来源档位的领取事实，鸿蒙剑气与其他成长档位采用同一口径。
             if (source == 66)
-                count = config.Table("ActivityType58Config").GetProperty("66").EnumerateObject().Count(item =>
+                count = config.Entry("ActivityType58Config", 66).EnumerateObject().Count(item =>
                     state.Claimed.Contains(Key(66, item.Value.GetProperty("index").GetInt32())));
             else if (source is 63 or 64 or 65 or 1221)
-                count = config.Table("ActivityType7Config").GetProperty(source.ToString()).EnumerateObject()
+                count = config.Entry("ActivityType7Config", source).EnumerateObject()
                     .Count(item => state.Claimed.Contains(Key(source, item.Value.GetProperty("index").GetInt32())));
             state.Progress[Key(62, index)] = count;
         }
@@ -71,7 +71,7 @@ internal static class ActivityHelper
             return;
         if (IsOpen(role, config, 65))
         {
-            foreach (JsonProperty entry in config.Table("ActivityType7Config").GetProperty("65").EnumerateObject())
+            foreach (JsonProperty entry in config.Entry("ActivityType7Config", 65).EnumerateObject())
             {
                 JsonElement rule = entry.Value;
                 if (!rule.GetProperty("param").EnumerateArray().Any(item => item.GetInt32() == gameEvent.Id))
@@ -119,7 +119,7 @@ internal static class ActivityHelper
         if (StrongerActivityHelper.Ids.Contains(id)) return StrongerActivityHelper.IsOpen(role, config, id);
         if (!SupportedIds.Contains(id) || role.PersonalOpenDay < 1)
             return false;
-        JsonElement entry = config.Table("ActivityConfig").GetProperty(id.ToString());
+        JsonElement entry = config.Entry("ActivityConfig", id);
         if (entry.TryGetProperty("openLevel", out JsonElement system) &&
             !role.Game.OpenSystems.Contains(system.GetInt32()))
             return false;
@@ -143,12 +143,12 @@ internal static class ActivityHelper
         if (id == 888)
         {
             DateTimeOffset origin888 = new(role.PersonalOpenTime.Date, role.PersonalOpenTime.Offset);
-            JsonElement entry888 = config.Table("ActivityConfig").GetProperty("888");
+            JsonElement entry888 = config.Entry("ActivityConfig", 888);
             return (ReadTime(origin888, entry888.GetProperty("startTime").GetString()!),
                 ReadTime(origin888, entry888.GetProperty("endTime").GetString()!));
         }
         if (StrongerActivityHelper.Ids.Contains(id)) return StrongerActivityHelper.Times();
-        JsonElement entry = config.Table("ActivityConfig").GetProperty(id.ToString());
+        JsonElement entry = config.Entry("ActivityConfig", id);
         if (entry.GetProperty("timeType").GetInt32() != 0)
             throw new InvalidDataException("首批活动存在未适配的时间类型。");
         // 活动天档仍沿用客户端零点语义，晚加入角色拥有自己的完整活动日程。
@@ -179,7 +179,7 @@ internal static class ActivityHelper
     {
         RequireOpen(role, config, id);
         if (id is not (62 or 63 or 64 or 65 or 1221) ||
-            !config.Table("ActivityType7Config").GetProperty(id.ToString()).TryGetProperty(index.ToString(), out JsonElement rule))
+            !config.Entry("ActivityType7Config", id).TryGetProperty(index.ToString(), out JsonElement rule))
             throw new GameplayException("开服目标不存在。");
         Refresh(role, config);
         string key = Key(id, index);

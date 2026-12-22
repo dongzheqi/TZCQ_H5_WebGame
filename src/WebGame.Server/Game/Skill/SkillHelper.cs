@@ -57,8 +57,7 @@ internal static partial class SkillHelper
         CheckConditions(role, config, item);
         // 描述类别51才是固定主包的职业书入口；旧useType26四元组不能统一解释为新版参数。
         if (!item.TryGetProperty("descIndex", out JsonElement descriptionId) ||
-            !config.Table("ItemDescConfig").TryGetProperty(descriptionId.GetInt32().ToString(
-                CultureInfo.InvariantCulture), out JsonElement description) ||
+            !config.TryEntry("ItemDescConfig", descriptionId.GetInt32(), out JsonElement description) ||
             (!branchBook && description.GetProperty("type").GetInt32() != 51))
             throw new GameplayException("该道具不是当前客户端的技能书入口，物品已保留。");
         RewardHelper.Consume(role, config, [cost]);
@@ -136,8 +135,19 @@ internal static partial class SkillHelper
         if (allSkillIdsCache.TryGetValue(role, out SkillPoolCache? cached) && cached.Signature == signature)
             return cached.Ids;
         int[] computed = ComputeAllSkillIds(role, config);
-        allSkillIdsCache.AddOrUpdate(role, new SkillPoolCache(computed, signature));
+        allSkillIdsCache.AddOrUpdate(role, new SkillPoolCache(computed, signature, computed.ToHashSet()));
         return computed;
+    }
+
+    /// <summary>返回共享只读技能池集合，供技能上下文复用，避免每次100ms时钟重建哈希集合。</summary>
+    /// <param name="role">角色快照。</param><param name="config">固定技能配置。</param>
+    /// <returns>随角色缓存回收的技能编号集合，调用方不得修改。</returns>
+    public static HashSet<int> AllSkillIdSet(RoleInfo role, GameConfig config)
+    {
+        // 先走数组缓存刷新，确保签名变化时同步更新集合缓存。
+        AllSkillIds(role, config);
+        // 缓存条目与角色对象同生命周期，命中时直接复用集合。
+        return allSkillIdsCache.TryGetValue(role, out SkillPoolCache? cached) ? cached.Set : [];
     }
 
     /// <summary>计算技能池来源签名，用于判断缓存是否仍然有效。</summary>
@@ -158,7 +168,8 @@ internal static partial class SkillHelper
 
     /// <summary>技能池缓存条目，随角色快照对象生命周期自动回收。</summary>
     /// <param name="Ids">已计算的技能编号。</param><param name="Signature">对应替换技能签名。</param>
-    private sealed record SkillPoolCache(int[] Ids, int Signature);
+    /// <param name="Set">共享只读技能编号集合。</param>
+    private sealed record SkillPoolCache(int[] Ids, int Signature, HashSet<int> Set);
 
     private static readonly ConditionalWeakTable<RoleInfo, SkillPoolCache> allSkillIdsCache = new();
 
@@ -214,7 +225,7 @@ internal static partial class SkillHelper
             {
                 JsonElement template = config.Entry("SkillsConfig", id);
                 int description = CombatEffectHelper.Number(template, "desc");
-                if (config.Table("SkillsDescConfig").TryGetProperty(description.ToString(CultureInfo.InvariantCulture),
+                if (config.TryEntry("SkillsDescConfig", description,
                         out JsonElement desc) && CombatEffectHelper.Number(desc, "changeBuffSkill") == 1)
                     ids.Remove(id);
             }

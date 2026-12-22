@@ -92,7 +92,7 @@ public sealed partial class NetworkEngine
         {
             if (!old.TryGetValue(mail.Uid, out MailInfo? previous))
                 await SendAsync(session, 8, 5, new MailProtocol.MailAddResponse { Mail = MailMessage(mail) }.ToByteArray());
-            else if (!MailMessage(previous).Equals(MailMessage(mail)))
+            else if (!MailHelper.SameMessage(previous, mail))
                 await SendAsync(session, 8, 2, new MailProtocol.MailDetailsResponse { MailData = MailMessage(mail) }.ToByteArray());
         }
     }

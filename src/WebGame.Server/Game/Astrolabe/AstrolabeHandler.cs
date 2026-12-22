@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Text.Json;
 
 namespace WebGame.Server;
 
@@ -129,12 +130,16 @@ public sealed partial class NetworkEngine
     {
         if (!AstrolabeHelper.States(before, config).SequenceEqual(AstrolabeHelper.States(after, config)))
             await SendAstrolabeStateAsync(session, after);
+        // 一次遍历配置算出全部开放槽位，避免48个槽位重复枚举星宿配置。
+        HashSet<int> oldOpen = AstrolabeHelper.OpenPositions(before, config);
+        HashSet<int> currentOpen = AstrolabeHelper.OpenPositions(after, config);
         foreach (int position in Enumerable.Range(1304, 48))
         {
-            bool oldOpen = AstrolabeHelper.SlotOpen(before, config, position);
-            bool currentOpen = AstrolabeHelper.SlotOpen(after, config, position);
-            if (oldOpen != currentOpen)
-                await SendAsync(session, 127, 13, Integers(0, position, currentOpen ? 1 : 0));
+            bool wasOpen = oldOpen.Contains(position);
+            bool isOpen = currentOpen.Contains(position);
+            if (wasOpen != isOpen)
+                await SendAsync(session, 127, 13, Integers(0, position, isOpen ? 1 : 0));
         }
     }
+
 }

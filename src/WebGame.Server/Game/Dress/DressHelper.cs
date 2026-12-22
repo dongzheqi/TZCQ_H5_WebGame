@@ -402,7 +402,7 @@ internal static partial class DressHelper
             requirement.ValueKind != JsonValueKind.Array || requirement.GetArrayLength() != 3)
             throw new GameplayException("该装扮需要通过配置指定的玩法获取。");
         int type = requirement[0].GetInt32(), rank = requirement[1].GetInt32(), count = requirement[2].GetInt32();
-        JsonElement suit = config.Table("EquipTypeSuitConfig").GetProperty(type.ToString(CultureInfo.InvariantCulture));
+        JsonElement suit = config.Entry("EquipTypeSuitConfig", type);
         HashSet<int> positions = suit.GetProperty("range").EnumerateArray().Select(value => value.GetInt32()).ToHashSet();
         int eligible = role.Game.Items.Count(item => item.EquipSlot >= 0 && positions.Contains(item.EquipSlot) &&
             AppearanceConfigHelper.Int(BagHelper.ItemConfig(config, item.ItemId), "itemRank") >= rank);

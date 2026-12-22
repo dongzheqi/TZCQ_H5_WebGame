@@ -278,7 +278,7 @@ internal static class RecycleHelper
     /// <param name="config">固定配置。</param><param name="bag">真实容器编号。</param>
     /// <returns>配置明确标记recycle为正数时为真。</returns>
     internal static bool AllowsContainer(GameConfig config, int bag) =>
-        config.Table("BagCapacityConfig").TryGetProperty(bag.ToString(CultureInfo.InvariantCulture), out JsonElement row) &&
+        config.TryEntry("BagCapacityConfig", bag, out JsonElement row) &&
         TaskConfigCache.Int(row, "recycle") > 0;
 
     /// <summary>按客户端除33分组及JS有符号32位移位规则生成double位图。</summary>
@@ -301,7 +301,7 @@ internal static class RecycleHelper
     /// <summary>读取真实回收类别，不允许通过请求构造未配置类别。</summary>
     /// <param name="config">配置缓存。</param><param name="type">类别编号。</param><returns>只读类别节点。</returns>
     private static JsonElement Category(GameConfig config, int type) =>
-        config.Table("ItemRecycleConfig").TryGetProperty(type.ToString(CultureInfo.InvariantCulture), out JsonElement group)
+        config.TryEntry("ItemRecycleConfig", type, out JsonElement group)
             ? group : throw new GameplayException("回收类别配置不存在。");
 
     /// <summary>构造稳定、独立于客户端位图布局的选择事实键。</summary>

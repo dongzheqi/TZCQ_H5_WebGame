@@ -289,10 +289,12 @@ public sealed partial class NetworkEngine
             await SendActivitiesAsync(session, after);
             return;
         }
+        // 复用已计算的开放活动集合，避免逐个活动再次查配置。
+        HashSet<int> afterOpen = afterIds.ToHashSet();
         foreach (int id in ActivityHelper.SupportedIds.Where(id => !StrongerActivityHelper.Ids.Contains(id) &&
             !FirstAchievementHelper.Ids.Contains(id) &&
             !RedPacketActivityHelper.IsSupported(id) &&
-            (ActivityHelper.IsOpen(after, config, id) || id == 73 && b.SevenDayOpened && !b.SevenDayFinalClaimed)))
+            (afterOpen.Contains(id) || id == 73 && b.SevenDayOpened && !b.SevenDayFinalClaimed)))
         {
             bool changed;
             if (id == 73)
@@ -379,7 +381,7 @@ public sealed partial class NetworkEngine
         else if (id is 62 or 63 or 64 or 65 or 1221)
         {
             activityType = 7;
-            JsonElement entries = config.Table("ActivityType7Config").GetProperty(id.ToString());
+            JsonElement entries = config.Entry("ActivityType7Config", id);
             var ordered = entries.EnumerateObject().Select(pair => pair.Value)
                 .OrderBy(item => item.GetProperty("index").GetInt32()).ToArray();
             data.Int(0);

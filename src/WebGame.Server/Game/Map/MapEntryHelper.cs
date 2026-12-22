@@ -127,7 +127,7 @@ internal static class MapEntryHelper
                 throw new GameplayException("地图前置场景编号无效。");
             if (id == 0)
                 continue;
-            if (!config.Table("ScenesConfig").TryGetProperty(id.ToString(CultureInfo.InvariantCulture),
+            if (!config.TryEntry("ScenesConfig", id,
                     out JsonElement parent))
                 throw new GameplayException($"前置场景 {id} 配置缺失。");
             ValidatePreScenes(config, role, id, parent, visited);
@@ -242,7 +242,7 @@ internal static class MapEntryHelper
     private static double CurrencyAmount(GameConfig config, RoleInfo role, int type)
     {
         double amount = role.Game.Currencies.FirstOrDefault(value => value.Type == type)?.Amount ?? 0;
-        if (config.Table("MoneyConfig").TryGetProperty(type.ToString(CultureInfo.InvariantCulture),
+        if (config.TryEntry("MoneyConfig", type,
                 out JsonElement definition) && definition.TryGetProperty("relation", out JsonElement relation) &&
             relation.ValueKind == JsonValueKind.Number && relation.TryGetInt32(out int linked))
             amount += role.Game.Currencies.FirstOrDefault(value => value.Type == linked)?.Amount ?? 0;

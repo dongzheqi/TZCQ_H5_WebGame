@@ -58,7 +58,7 @@ public sealed partial class NetworkEngine
             return false;
         int sourceNpc = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(36));
         if (sourceNpc == 0) return true;
-        if (!config.Table("NpcBaseConfig").TryGetProperty(sourceNpc.ToString(CultureInfo.InvariantCulture),
+        if (!config.TryEntry("NpcBaseConfig", sourceNpc,
                 out JsonElement npc) || !npc.TryGetProperty("controlTarget", out JsonElement target) ||
             target.ValueKind != JsonValueKind.Array || target.GetArrayLength() < 3 ||
             target[0].ValueKind != JsonValueKind.String || target[2].ValueKind != JsonValueKind.Number)

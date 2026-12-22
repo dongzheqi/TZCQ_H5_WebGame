@@ -76,14 +76,16 @@ public sealed partial class NetworkEngine
     /// <returns>高阶减伤及生命同步完成。</returns>
     private async Task CompleteThanosRewindAsync(ClientSession session, ClientSession[] peers, long now, int depth)
     {
-        RoleInfo role = roles.Get(session);
+        // 被动触发上下文直接引用权威缓存，避免触发回溯时深拷贝整角色。
+        RoleInfo role = roles.Peek(session);
         SkillContext context = MakeSkillContext(role, 0, EntityHandle(role), EntityHandle(role),
             role.X, role.Y, now, FindSkillTarget(role, EntityHandle(role), peers));
         SkillCastRuntime runtime = new() { Context = context, Chain = new SkillExecution(0) };
         await TriggerSkillPassivesAsync(session, runtime, context,
             new SkillEvent(SkillEventKind.TimeRewind, 0, EntityHandle(role)), peers, depth + 1);
-        await SendAsync(session, 0, 8, AttributeState(roles.Get(session)));
-        await BroadcastCombatAsync(role, 0, 24, EntityAttributeState(roles.Get(session)));
+        RoleInfo current = roles.Peek(session);
+        await SendAsync(session, 0, 8, AttributeState(current));
+        await BroadcastCombatAsync(current, 0, 24, EntityAttributeState(current));
     }
 
     /// <summary>一级现实原石直接阻挡一次负面状态；高阶改由cond1免控脚本替换，不叠用旧一级属性。</summary>
@@ -91,7 +93,7 @@ public sealed partial class NetworkEngine
     /// <param name="now">单调毫秒。</param><returns>本次负面被免疫时为真。</returns>
     private bool TryThanosDebuffImmunity(ClientSession session, JsonElement incoming, long now)
     {
-        RoleInfo role = roles.Get(session);
+        RoleInfo role = roles.Peek(session);
         if (CombatEffectHelper.Number(incoming, "isBuff", -1) != 0 ||
             role.Combat.PassiveEnds.GetValueOrDefault(-226) > now ||
             !RollCritical(role.Game.Attributes.GetValueOrDefault(226)))
@@ -115,7 +117,7 @@ public sealed partial class NetworkEngine
         ThanosRootState state = thanosRoots.GetValue(runtime, static _ => new());
         if (context.SourceHandle != EntityHandle(context.Source) || damage <= 0)
             return (damage, critical);
-        RoleInfo role = roles.Get(owner);
+        RoleInfo role = roles.Peek(owner);
         if (!state.PowerAttempted)
         {
             state.PowerAttempted = true;
@@ -168,7 +170,7 @@ public sealed partial class NetworkEngine
             .OrderByDescending(effect => effect.StartedAt).FirstOrDefault();
         if (active is null || source is null)
             return false;
-        JsonElement definition = config.Table("EffectsConfig").GetProperty(active.Id.ToString());
+        JsonElement definition = config.Entry("EffectsConfig", active.Id);
         double loss = -CombatEffectHelper.Value(definition.GetProperty("args"), "c");
         root.MindMissed = RollCritical(loss);
         if (source.Session is ClientSession roleOwner)
@@ -201,7 +203,7 @@ public sealed partial class NetworkEngine
             return;
         if (!monsters.TryGetValue((role.InstanceId, role.MapId, SceneOwnerActorId(role)), out var list))
             return;
-        JsonElement entry = config.Table("SkillsConfig").GetProperty(context.SkillId.ToString());
+        JsonElement entry = config.Entry("SkillsConfig", context.SkillId);
         int radius = entry.GetProperty("affectRange").GetProperty("param")[0].GetInt32();
         MonsterInfo[] targets = list.Where(monster => !monster.Removed && !monster.Reserved && monster.Hp > 0 &&
                 Distance(role.X, role.Y, monster.Spawn.X, monster.Spawn.Y) <= radius)
@@ -237,7 +239,7 @@ public sealed partial class NetworkEngine
     {
         RoleInfo sourceRole = roles.Get(owner);
         SkillTarget? target = FindSkillTarget(sourceRole, action.TargetHandle, peers);
-        JsonElement entry = config.Table("SkillsConfig").GetProperty(context.SkillId.ToString());
+        JsonElement entry = config.Entry("SkillsConfig", context.SkillId);
         if (target is null || !IsLegalSkillTarget(context.Source, target, entry, context.SourceHandle))
             return;
         // 持续汲取逐跳复验当前坐标；怪物分支的敌友校验本身不会拦安全格。

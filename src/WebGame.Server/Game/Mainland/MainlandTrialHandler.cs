@@ -147,7 +147,7 @@ public sealed partial class NetworkEngine
             return;
         }
         if (now < runtime.StrikeAt) return;
-        JsonElement args = config.Table("EffectsConfig").GetProperty(runtime.Skill.ToString()).GetProperty("args");
+        JsonElement args = config.Entry("EffectsConfig", runtime.Skill).GetProperty("args");
         // UI明确固定真伤和最大生命百分比；禁护盾、回血、复活、无敌及反伤链。
         decimal amount = Math.Max(0, (decimal)CombatEffectHelper.Value(args, "c") +
             before.HpMax * (decimal)CombatEffectHelper.Value(args, "a"));

@@ -38,7 +38,8 @@ public sealed partial class NetworkEngine
         runtime.ChantEndsAt = 0;
         using GameByteWriter writer = new();
         writer.Double(runtime.Context.SourceHandle); writer.Int(runtime.Context.SkillId);
-        writer.Int((int)Math.Clamp(roles.Get(session).SkillCooldownEnds
+        // 吟唱结束路径已持账号门，只读权威冷却，不再克隆整角色。
+        writer.Int((int)Math.Clamp(roles.Peek(session).SkillCooldownEnds
             .GetValueOrDefault(runtime.Context.SkillId / 1000) - now, 0, int.MaxValue));
         await BroadcastCombatAsync(runtime.Context.Source, 2, 57, writer.ToArray());
     }
@@ -51,7 +52,7 @@ public sealed partial class NetworkEngine
     private async Task AdvanceSkillChantOwnedAsync(ClientSession session, SkillCastRuntime runtime,
         RoleInfo role, ClientSession[] peers, long now)
     {
-        var entry = config.Table("SkillsConfig").GetProperty(runtime.Context.SkillId.ToString());
+        var entry = config.Entry("SkillsConfig", runtime.Context.SkillId);
         SkillTarget? target = FindSkillTarget(role, runtime.Context.TargetHandle, peers);
         int cast = CombatEffectHelper.Number(entry, "castType", 2);
         bool ground = cast == 6 || cast == 3 && CombatEffectHelper.Number(entry, "targetType", 2) == 2;

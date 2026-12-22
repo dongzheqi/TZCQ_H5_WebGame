@@ -122,15 +122,18 @@ public sealed partial class NetworkEngine
     /// <summary>注册基础查询；Protobuf空消息也使用真实生成类型，自定义格式单独登记。</summary>
     private void RegisterRoleHandlers()
     {
-        RegisterProtobuf(0, 14, Protocol.c2sServerTime.Parser, QueryServerTimeAsync, rejectUnknownFields: true);
-        RegisterProtobuf(0, 91, Protocol.c2sMd5Req.Parser, QueryProtocolHashAsync, rejectUnknownFields: true);
-        RegisterProtobuf(0, 92, Protocol.c2sAbsoluteLvInfo.Parser, QueryAbsoluteLevelAsync, rejectUnknownFields: true);
+        RegisterProtobuf(0, 14, Protocol.c2sServerTime.Parser, QueryServerTimeAsync, rejectUnknownFields: true,
+            bypassSerial: true);
+        RegisterProtobuf(0, 91, Protocol.c2sMd5Req.Parser, QueryProtocolHashAsync, rejectUnknownFields: true,
+            bypassSerial: true);
+        RegisterProtobuf(0, 92, Protocol.c2sAbsoluteLvInfo.Parser, QueryAbsoluteLevelAsync, rejectUnknownFields: true,
+            bypassSerial: true);
         RegisterEmpty(0, 71, QueryClientDataAsync);
         RegisterBinary(0, 61, SaveStrongerClientDataAsync);
-        RegisterEmpty(0, 89, QueryOnlineTimeAsync);
+        RegisterEmpty(0, 89, QueryOnlineTimeAsync, bypassSerial: true);
         RegisterBinary(0, 84, SetCancelledSpecialAttributeAsync);
-        RegisterEmpty(4, 141, QueryEquipmentHistoryAsync);
-        RegisterEmpty(0, 255, HeartbeatAsync, PacketStage.Authenticated);
+        RegisterEmpty(4, 141, QueryEquipmentHistoryAsync, bypassSerial: true);
+        RegisterEmpty(0, 255, HeartbeatAsync, PacketStage.Authenticated, bypassSerial: true);
     }
 
     /// <summary>回复原生无正文心跳，认证后尚未入图也允许执行。</summary>

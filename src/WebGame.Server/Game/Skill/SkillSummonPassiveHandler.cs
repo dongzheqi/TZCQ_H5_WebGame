@@ -35,7 +35,7 @@ public sealed partial class NetworkEngine
                 !runtime.Chain.TryAttemptPassive(current.SourceHandle, trigger.SkillId) ||
                 !RollCritical(trigger.Probability))
                 continue;
-            JsonElement entry = config.Table("SkillsConfig").GetProperty(trigger.SkillId.ToString());
+            JsonElement entry = config.Entry("SkillsConfig", trigger.SkillId);
             long targetHandle = CombatEffectHelper.Number(entry, "castType", 2) is 3 or 4 or 9
                 ? summon.Handle : trigger.TargetHandle;
             SkillTarget? target = FindSkillTarget(summon.Snapshot, targetHandle, peers);

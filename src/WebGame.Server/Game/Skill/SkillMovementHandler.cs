@@ -22,7 +22,8 @@ public sealed partial class NetworkEngine
             return;
         }
         RoleInfo source = context.Source.Clone();
-        RoleInfo actual = roles.Get(owner);
+        // 已持主人账号门，只读权威坐标，不再为一次位移克隆整角色。
+        RoleInfo actual = roles.Peek(owner);
         bool isSummon = TryGetSkillSummon(context.SourceHandle, out SkillSummonInfo? summon) && summon is not null;
         // 子技能和延迟动作也不能绕过试炼的固定站位；宝宝不借此改变主人坐标。
         if (!isSummon && MainlandTrialIsActive(owner))
@@ -134,7 +135,7 @@ public sealed partial class NetworkEngine
         }
         else
         {
-            RoleInfo actual = roles.Get(owner);
+            RoleInfo actual = roles.Peek(owner);
             source.X = actual.X;
             source.Y = actual.Y;
         }
@@ -196,7 +197,7 @@ public sealed partial class NetworkEngine
     {
         if (!config.IsWalkable(source.InstanceId, source.MapId, x, y))
             return false;
-        if (peers.Select(peer => roles.Get(peer)).Any(role =>
+        if (peers.Select(peer => roles.Peek(peer)).Any(role =>
                 role.Hp > 0 && EntityHandle(role) != moving && role.X == x && role.Y == y))
             return false;
         if (monsters.TryGetValue((source.InstanceId, source.MapId, SceneOwnerActorId(source)), out List<MonsterInfo>? list) &&

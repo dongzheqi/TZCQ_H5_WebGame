@@ -196,7 +196,7 @@ internal sealed partial class ItemUseHelper
     private void CheckDescription(JsonElement entry, int[] allowed)
     {
         int index = entry.GetProperty("descIndex").GetInt32();
-        if (!config.Table("ItemDescConfig").TryGetProperty(index.ToString(CultureInfo.InvariantCulture),
+        if (!config.TryEntry("ItemDescConfig", index,
                 out JsonElement description) ||
             !description.TryGetProperty("type", out JsonElement type) ||
             !allowed.Contains(type.GetInt32()))

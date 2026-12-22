@@ -59,12 +59,14 @@ internal static class GamePacketCodec
             BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Tag ||
             BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)) != bytes.Length - 12)
             throw new InvalidDataException("游戏包长度或标记无效。");
-        byte[] header = bytes.AsSpan(0, 12).ToArray();
+        // 头部只在栈上复制一份用于解密与 CRC 校验，避免每个入站包额外分配数组。
+        Span<byte> header = stackalloc byte[12];
+        bytes.AsSpan(0, 12).CopyTo(header);
         for (int index = 8; index < 12; index++)
             header[index] ^= (byte)(key >> ((index % 4) * 8));
-        ushort bodyCrc = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(8));
-        ushort headerCrc = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(10));
-        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(10), HeaderSeed);
+        ushort bodyCrc = BinaryPrimitives.ReadUInt16LittleEndian(header[8..]);
+        ushort headerCrc = BinaryPrimitives.ReadUInt16LittleEndian(header[10..]);
+        BinaryPrimitives.WriteUInt16LittleEndian(header[10..], HeaderSeed);
         // 先验证正文再验证带默认校验种子的头，只有 8..11 字节参与 XOR。
         if (bodyCrc != Crc(bytes.AsSpan(12)) || headerCrc != Crc(header))
             throw new InvalidDataException("游戏包 CRC 校验失败。");

@@ -106,7 +106,7 @@ internal static class DragonDungeonHelper
     internal static JsonElement Personal(GameConfig config, int kind, int index)
     {
         if (kind is not (10 or 11) ||
-            !config.Table("PersonalFbConfig").GetProperty(kind.ToString(CultureInfo.InvariantCulture))
+            !config.Entry("PersonalFbConfig", kind)
                 .TryGetProperty(index.ToString(CultureInfo.InvariantCulture), out JsonElement entry))
             throw new GameplayException("个人法象BOSS类型或档位无效。");
         return entry;
@@ -324,7 +324,7 @@ internal static class DragonDungeonHelper
     /// <param name="monsterId">准确击杀怪物。</param><returns>已抽中的资源，存档成功后才能发布。</returns>
     internal static RewardInfo[] RollMonsterRewards(RoleInfo role, GameConfig config, int monsterId)
     {
-        JsonElement monster = config.Table("MonstersConfig").GetProperty(monsterId.ToString());
+        JsonElement monster = config.Entry("MonstersConfig", monsterId);
         if (!monster.TryGetProperty("award", out JsonElement awards)) return [];
         List<RewardInfo> result = [];
         double bonus = role.Game.Attributes.GetValueOrDefault(70) / 10000d + BuffHelper.DropRateBonus(role);
@@ -335,7 +335,7 @@ internal static class DragonDungeonHelper
                 !award.TryGetProperty("count", out JsonElement count))
                 continue;
             int itemId = id.GetInt32();
-            JsonElement item = config.Table("ItemConfig").GetProperty(itemId.ToString());
+            JsonElement item = config.Entry("ItemConfig", itemId);
             // 本地概率规则：无品阶材料按一阶候选处理，不能因缺字段直接变成必得。
             int rank = CombatEffectHelper.Number(item, "itemRank", 1);
             int quality = CombatEffectHelper.Number(item, "quality");

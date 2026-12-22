@@ -80,7 +80,8 @@ public sealed partial class NetworkEngine
                 return;
             // 攻击打断移动前先结算已广播路径，避免服务端停在段中间后被下一次移动校正拉回。
             CompleteMovement(session);
-            role = roles.Get(session);
+            // 攻击上下文直接引用权威缓存，后续脚本读取实时角色数据，不再复制整角色。
+            role = roles.Peek(session);
             if (IsExecutableTargetEffectSkill(templateSkill))
             {
                 // 纯施毒同样是主动敌对行为；无需等到首次毒跳才让怪物取得反击目标。
@@ -115,7 +116,8 @@ public sealed partial class NetworkEngine
                     critical, hitSkill, now, true);
                 if (actual <= 0)
                     continue;
-                RoleInfo current = roles.Get(session);
+                // 命中事件上下文同样使用权威引用，由事件派发时浅克隆最新状态。
+                RoleInfo current = roles.Peek(session);
                 SkillTarget? skillTarget = hit.Hp > 0
                     ? new SkillTarget(hit.Handle, hit.Spawn.X, hit.Spawn.Y, Monster: hit) : null;
                 SkillContext eventContext = MakeSkillContext(current, hitSkill, EntityHandle(current),
@@ -399,7 +401,7 @@ public sealed partial class NetworkEngine
                 if (countryWarTotem)
                 {
                     // 图腾归属是跨玩家事实，必须同步保存后再确认击杀。
-                    beforeKill = roles.Get(session);
+                    beforeKill = roles.Peek(session);
                     afterKill = await CommitGameplayAsync(session, applyKillProgress,
                         target.SettlementClaim, notify: false);
                 }
@@ -467,9 +469,9 @@ public sealed partial class NetworkEngine
         }
         if (!lethal)
             await BroadcastCombatAsync(source, 0, 24, HealthResult(target.Handle, target.Hp));
-        // 击杀事实已经提交；先让本次伤害到达客户端，再通知活动、飞剑经验和任务等角色差分。
+        // 击杀事实已经提交；先让本次伤害到达客户端，角色差分排入后台通知队列避免阻塞账号门。
         if (beforeKill is not null && afterKill is not null)
-            await NotifyCommittedGameplayAsync(session, beforeKill, afterKill);
+            EnqueueCommittedGameplayNotification(session, beforeKill, afterKill);
         foreach (GroundItemInfo[] batch in drops.Chunk(128))
             await BroadcastCombatAsync(source, 1, 72, DropState(batch));
         if (target.Hp <= 0)
@@ -591,7 +593,8 @@ public sealed partial class NetworkEngine
             return;
         // 自身技能打断移动时同样先结算已广播路径，保证广播和结算使用同一权威坐标。
         CompleteMovement(session);
-        role = roles.Get(session);
+        // 自施法已持账号门，广播和效果来源直接读取权威角色，避免克隆整角色。
+        role = roles.Peek(session);
         await BroadcastCombatAsync(role, 2, 1,
             SkillResult(EntityHandle(role), EntityHandle(role), skill, role.X, role.Y));
         if (!entry.TryGetProperty("selfEff", out JsonElement effects))
@@ -807,7 +810,8 @@ public sealed partial class NetworkEngine
         // 旧单目标入口也进入唯一扣血结算，避免绕过护盾、创灭和复活来源。
         await SettleRoleSkillDamageAsync(sourceSession, targetSession, runtime, context, skill,
             result, critical, peers, 0, false);
-        RoleInfo updatedTarget = roles.Get(targetSession);
+        // 目标账号门已锁定，广播只读最新引用，不再为取句柄克隆整角色。
+        RoleInfo updatedTarget = roles.Peek(targetSession);
         await BroadcastCombatAsync(source, 2, 1,
             SkillResult(EntityHandle(source), EntityHandle(updatedTarget), skill, centerX, centerY));
         if (updatedTarget.Hp > 0)

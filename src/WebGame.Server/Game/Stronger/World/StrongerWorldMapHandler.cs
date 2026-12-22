@@ -23,13 +23,13 @@ public sealed partial class NetworkEngine
             body.AsSpan(16, 20).IndexOfAnyExcept((byte)0) >= 0) return false;
         int npcId = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(36));
         if (npcId == 0) return true;
-        if (!config.Table("NpcBaseConfig").TryGetProperty(npcId.ToString(CultureInfo.InvariantCulture),
+        if (!config.TryEntry("NpcBaseConfig", npcId,
                 out JsonElement npc) || !npc.TryGetProperty("controlTarget", out JsonElement target) ||
             target.ValueKind != JsonValueKind.Array || target.GetArrayLength() < 3 ||
             target[0].ValueKind != JsonValueKind.String || target[2].ValueKind != JsonValueKind.Number ||
             target[0].GetString() != "GodWordNpcWin") return false;
         int group = target[2].GetInt32();
-        return config.Table("CommonNpcFbConfig").TryGetProperty(group.ToString(CultureInfo.InvariantCulture),
+        return config.TryEntry("CommonNpcFbConfig", group,
             out JsonElement entries) && entries.EnumerateObject().Any(value =>
                 CombatEffectHelper.Number(value.Value, "fbId") == instance &&
                 CombatEffectHelper.Number(value.Value, "sceneId") == scene);

@@ -122,8 +122,7 @@ internal static class SkillUiRuleHelper
         foreach (ItemInfo item in role.Game.Items.Where(value => value.EquipSlot >= 0 &&
                      AstrolabeHelper.IsEffectiveEquipment(role, config, value)))
         {
-            JsonElement equipment = config.Table("EquipConfig").GetProperty(
-                item.ItemId.ToString(CultureInfo.InvariantCulture));
+            JsonElement equipment = config.Entry("EquipConfig", item.ItemId);
             if (equipment.TryGetProperty("skillRes", out JsonElement resources) &&
                 ContainsSkillResource(resources, resourceId))
                 return true;

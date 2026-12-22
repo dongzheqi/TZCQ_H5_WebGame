@@ -156,6 +156,12 @@ public sealed class RoleGameState
 
     /// <summary>建立独立深快照，候选计算不影响在线对象。</summary>
     /// <returns>没有共享可变集合的状态副本。</returns>
+    /// <summary>只复制状态外壳引用，供只读数值快照覆盖少量字段，避免整份玩法状态深拷贝。</summary>
+    /// <returns>共享内部集合引用的浅克隆实例。</returns>
+    public RoleGameState ShallowClone() => (RoleGameState)MemberwiseClone();
+
+    /// <summary>深拷贝全部玩法状态，供需要独立回滚或后台差分的提交使用。</summary>
+    /// <returns>与当前状态完全隔离的候选。</returns>
     public RoleGameState Clone() => new()
     {
         Version = Version, 

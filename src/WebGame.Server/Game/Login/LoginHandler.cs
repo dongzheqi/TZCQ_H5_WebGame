@@ -55,9 +55,8 @@ public sealed partial class NetworkEngine
         {
             if (stopping)
                 return;
-            // 认证阶段保留持久池；未选角断线仍恢复原离线时间和代数，账号占位阻止机器人准入。
-            SaveAccount(accountId);
-            // 与停止快照共用短准入锁，数据库等待结束后重新核对连接，避免清理后迟到发布。
+            // 认证阶段不再写数据库；缓存待写状态由周期存档统一落库，原离线池保留到完整选角。
+            // 与停止快照共用短准入锁，锁内重新核对连接，避免清理后迟到发布。
             lock (admission)
             {
                 if (stopping || session.InputStop.IsCancellationRequested || session.Completed.Task.IsCompleted)
@@ -271,7 +270,7 @@ public sealed partial class NetworkEngine
             await SendAsync(session, 255, 5, PacketHelper.Result(1));
             successSent = true;
             await InitializeGameAsync(session, role);
-            // 初始化完整完成才撤销原池，失败重登仍保留原机器人等待轮次。
+            // 初始化完整完成才撤销内存原池，数据库删除由周期存档统一执行。
             await RemoveOfflineHangupForLoginAsync(session.AccountId);
             // 仅完整初始化成功的在线实例启动时钟。
             StartRoleTimer(session);

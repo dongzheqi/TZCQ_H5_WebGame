@@ -40,6 +40,9 @@ internal sealed partial class MarkSixPublicState
         Volatile.Write(ref state, candidate);
     }
 
+    /// <summary>由周期存档将最新公共账本写回数据库。</summary>
+    public void Flush() => storage.Flush();
+
     /// <summary>依据权威角色行确认预留；角色扣物未提交时只撤销镜像候选。</summary>
     /// <param name="role">已提交或从数据库重新读取的角色，不能传未保存候选。</param>
     public void Resolve(RoleInfo role)

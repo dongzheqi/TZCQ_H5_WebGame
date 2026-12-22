@@ -24,12 +24,12 @@ public sealed partial class NetworkEngine
             CountryWarHelper.Row(config, "NationalWarSummonConfig", state.Story), request.Id.ToString());
         int templateId = CountryWarHelper.Int(definition, "monId");
         if (request.Id is < 1 or > 4 || templateId <= 0 ||
-            !config.Table("MonstersConfig").TryGetProperty(templateId.ToString(), out JsonElement template))
+            !config.TryEntry("MonstersConfig", templateId, out JsonElement template))
             throw new GameplayException("国战召唤项目不存在。");
         JsonElement ai = config.Table("AiCfgClient").GetProperty(CountryWarHelper.Int(template, "ai").ToString());
         int[] skills = ai.GetProperty("skills").EnumerateArray().Select(value => value.GetInt32()).ToArray();
         if (skills.Length != 2 || skills.Any(skill =>
-                !config.Table("SkillsConfig").TryGetProperty(skill.ToString(), out JsonElement row) ||
+                !config.TryEntry("SkillsConfig", skill, out JsonElement row) ||
                 CountryWarHelper.Int(row, "isCountryWar") != 1 ||
                 row.TryGetProperty("tarEff", out JsonElement effects) &&
                 effects.EnumerateArray().Any(effect => !CanExecuteSkillEffect(effect.GetInt32(), []))))
@@ -165,7 +165,7 @@ public sealed partial class NetworkEngine
                     break;
                 }
         int specialSkill = summon.BaseSkills[1];
-        JsonElement special = config.Table("SkillsConfig").GetProperty(specialSkill.ToString());
+        JsonElement special = config.Entry("SkillsConfig", specialSkill);
         if (summon.TimerTicks % 50 == 0)
         {
             SkillTarget? target = enemy;

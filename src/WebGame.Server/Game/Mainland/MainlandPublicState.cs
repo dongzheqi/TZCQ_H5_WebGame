@@ -139,6 +139,9 @@ internal sealed class MainlandPublicState
         Volatile.Write(ref state, candidate);
     }
 
+    /// <summary>由周期存档将最新四龙柱公共状态写回数据库。</summary>
+    public void Flush() => storage.Flush();
+
     /// <summary>将完整内存事实展开为独立的强类型公共实体树。</summary>
     /// <param name="candidate">已校验且尚未发布的公共状态。</param>
     /// <returns>主键全为零的新公共实体及明细。</returns>

@@ -151,6 +151,9 @@ public sealed partial class NetworkEngine
     private async Task SendFirstAchievementChangesAsync(ClientSession session, RoleInfo before, RoleInfo after)
     {
         FirstAchievementStateInfo a = before.Game.FirstAchievements, b = after.Game.FirstAchievements;
+        // 三组事实完全一致时无需逐活动筛选前缀，击杀/拾取高频路径可直接返回。
+        if (a.Achieved.SetEquals(b.Achieved) && a.Claimed.SetEquals(b.Claimed) && a.Winners.SetEquals(b.Winners))
+            return;
         foreach (int id in FirstAchievementHelper.Ids)
         {
             string prefix = id.ToString(CultureInfo.InvariantCulture) + ":";

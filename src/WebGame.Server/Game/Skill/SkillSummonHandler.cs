@@ -96,7 +96,7 @@ public sealed partial class NetworkEngine
             throw new InvalidDataException("召唤数量、时长或继承比例无效。");
         int templateId = action.IsClone ? 10 : action.SummonTemplateId;
         JsonElement template = default;
-        if (!action.IsClone && !config.Table("MonstersConfig").TryGetProperty(templateId.ToString(), out template))
+        if (!action.IsClone && !config.TryEntry("MonstersConfig", templateId, out template))
             throw new GameplayException("召唤模板不存在。");
         int[] skills = SummonSkills(source, action, template);
         if (skills.Length == 0)
@@ -146,7 +146,7 @@ public sealed partial class NetworkEngine
             {
                 foreach (int skill in skills.Where(value => value is 89970000 or 89960000))
                 {
-                    JsonElement skillEntry = config.Table("SkillsConfig").GetProperty(skill.ToString());
+                    JsonElement skillEntry = config.Entry("SkillsConfig", skill);
                     summon.Cooldowns[skill / 1000] = checked(Environment.TickCount64 +
                         (long)Math.Ceiling(CombatEffectHelper.Value(SkillDescription(skillEntry), "cd")));
                 }
@@ -337,7 +337,7 @@ public sealed partial class NetworkEngine
         else
         {
             int aiId = CombatEffectHelper.Number(template, "ai");
-            if (!config.Table("AiCfgClient").TryGetProperty(aiId.ToString(), out JsonElement ai) ||
+            if (!config.TryEntry("AiCfgClient", aiId, out JsonElement ai) ||
                 !ai.TryGetProperty("skills", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
                 return [];
             int offset = CombatEffectHelper.Number(template, "skillLevel");
@@ -352,7 +352,7 @@ public sealed partial class NetworkEngine
     /// <returns>模板具有属性和至少一个可执行非递归技能时为真。</returns>
     private bool CanCreateSkillSummonTemplate(int templateId)
     {
-        if (!config.Table("MonstersConfig").TryGetProperty(templateId.ToString(), out JsonElement template) ||
+        if (!config.TryEntry("MonstersConfig", templateId, out JsonElement template) ||
             !template.TryGetProperty("attrs", out JsonElement attributes) ||
             attributes.ValueKind != JsonValueKind.Array)
             return false;
@@ -365,7 +365,7 @@ public sealed partial class NetworkEngine
     private bool SkillContainsSummon(int id, HashSet<int> visited, int depth)
     {
         if (depth >= 8 || !visited.Add(id) ||
-            !config.Table("SkillsConfig").TryGetProperty(id.ToString(), out JsonElement entry))
+            !config.TryEntry("SkillsConfig", id, out JsonElement entry))
             return true;
         if (CombatEffectHelper.Number(entry, "calcType", -1) == 8)
             return true;
@@ -374,7 +374,7 @@ public sealed partial class NetworkEngine
             if (!entry.TryGetProperty(field, out JsonElement effects) || effects.ValueKind != JsonValueKind.Array)
                 continue;
             foreach (JsonElement effect in effects.EnumerateArray())
-                if (config.Table("EffectsConfig").TryGetProperty(effect.GetInt32().ToString(), out JsonElement definition) &&
+                if (config.TryEntry("EffectsConfig", effect.GetInt32(), out JsonElement definition) &&
                     EffectContainsSummon(definition, []))
                     return true;
         }
@@ -399,7 +399,7 @@ public sealed partial class NetworkEngine
         if (CombatEffectHelper.Number(definition, "type") is 5 or 13)
             return true;
         return LinkedCombatEffects(definition).Any(id =>
-            !config.Table("EffectsConfig").TryGetProperty(id.ToString(), out JsonElement child) ||
+            !config.TryEntry("EffectsConfig", id, out JsonElement child) ||
             EffectContainsSummon(child, new(visited)));
     }
 
@@ -462,27 +462,31 @@ public sealed partial class NetworkEngine
                     // 没有脚本、效果或被动检查时只推进已批准路径，不为纯坐标插值锁住全场账号。
                     if (!await TryAdvanceClientSkillSummonMovementAsync(owner, due))
                     {
-                        await WithSkillSceneAsync(owner, async (_, sessions) =>
+                        foreach (SkillSummonInfo summon in due)
                         {
-                            foreach (SkillSummonInfo summon in due)
+                            if (stop.IsCancellationRequested)
+                                break;
+                            if (summon.Removed)
+                                continue;
+                            try
                             {
-                                if (stop.IsCancellationRequested)
-                                    break;
-                                if (summon.Removed)
-                                    continue;
-                                try
+                                // 每只宝宝单独拿场景门，缩短单次持门时间，避免多只宝宝阻塞玩家请求。
+                                await WithSkillSceneAsync(owner, async (ownerRole, sessions) =>
                                 {
-                                    // 前一只可能击杀、升级或改变主人状态；共享门不复用已过时的主人快照。
-                                    await AdvanceSkillSummonOwnedAsync(summon, roles.Get(owner), sessions);
-                                }
-                                catch (Exception exception) when (exception is not OperationCanceledException ||
-                                    !stop.IsCancellationRequested)
-                                {
-                                    summon.RetryTicks = 50;
-                                    UIMessage.SendLogger($"召唤 {summon.Handle} 时钟暂缓：{exception.GetType().Name}，{exception.Message}");
-                                }
+                                    // 等待门期间宝宝可能已被移除，进入回调后再确认一次。
+                                    if (summon.Removed)
+                                        return;
+                                    // 每次重新进入共享门都使用最新主人权威引用。
+                                    await AdvanceSkillSummonOwnedAsync(summon, ownerRole, sessions);
+                                });
                             }
-                        });
+                            catch (Exception exception) when (exception is not OperationCanceledException ||
+                                !stop.IsCancellationRequested)
+                            {
+                                summon.RetryTicks = 50;
+                                UIMessage.SendLogger($"召唤 {summon.Handle} 时钟暂缓：{exception.GetType().Name}，{exception.Message}");
+                            }
+                        }
                     }
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException ||
@@ -662,7 +666,7 @@ public sealed partial class NetworkEngine
         // 长周期技能就绪时优先施放，避免列表首位短CD普攻永久饿死新星与嘲讽。
         foreach (int skill in summon.Skills.OrderByDescending(id =>
                      CombatEffectHelper.Value(SkillDescription(
-                         config.Table("SkillsConfig").GetProperty(id.ToString())), "cd")))
+                         config.Entry("SkillsConfig", id)), "cd")))
         {
             if (await TryCastSkillSummonOwnedAsync(summon, ownerRole, skill, target.Handle,
                     target.Spawn.X, target.Spawn.Y, sessions, now))
@@ -694,9 +698,9 @@ public sealed partial class NetworkEngine
                 return;
             long now = Environment.TickCount64;
             AdvanceSkillSummonClientMovement(summon, now);
-            // 请求只能核对已推进的可信坐标，不能跳到客户端未来落点再结算伤害。
-            if (Math.Abs((long)request.CurX - summon.X) > 1 ||
-                Math.Abs((long)request.CurY - summon.Y) > 1)
+            // 允许客户端预测坐标存在小幅偏差，实际范围仍按服务端权威坐标校验，避免抖动导致技能被静默丢弃。
+            if (Math.Abs((long)request.CurX - summon.X) > 2 ||
+                Math.Abs((long)request.CurY - summon.Y) > 2)
                 return;
             await TryCastSkillSummonOwnedAsync(summon, ownerRole, request.Id,
                 (long)request.TarHand, request.CenterX, request.CenterY, peers, now, clientDriven: true);
@@ -717,7 +721,7 @@ public sealed partial class NetworkEngine
         if (summon.Removed || summon.SceneDetached || summon.Hp <= 0 ||
             summon.ExpiresAt != 0 && summon.ExpiresAt <= now ||
             !summon.Skills.Contains(skill) ||
-            !config.Table("SkillsConfig").TryGetProperty(skill.ToString(), out JsonElement definition) ||
+            !config.TryEntry("SkillsConfig", skill, out JsonElement definition) ||
             !CombatEffectHelper.CanCast(summon.Snapshot, config) ||
             !CombatEffectHelper.CanCastSkill(summon.Snapshot, config, skill))
             return false;
@@ -745,7 +749,10 @@ public sealed partial class NetworkEngine
             Volatile.Write(ref summon.LastClientDriveAt, now);
             Volatile.Write(ref summon.ClientDriveUntil, Math.Max(summon.ClientDriveUntil, checked(now + 1500)));
         }
-        if (now < summon.NextAttackAt || summon.Cooldowns.GetValueOrDefault(skill / 1000) > now)
+        // 客户端按固定节奏驱动宝宝技能，允许100ms时钟抖动避免边界请求被误拒造成掉血隔秒。
+        const long clientTimingTolerance = 100;
+        if (now + clientTimingTolerance < summon.NextAttackAt ||
+            summon.Cooldowns.GetValueOrDefault(skill / 1000) > now + clientTimingTolerance)
             return false;
         ISkillScript? script = SkillRegistry.Create(skill, config);
         if (script is null)
@@ -827,7 +834,11 @@ public sealed partial class NetworkEngine
     /// <param name="summon">当前实体。</param><returns>独立施法快照。</returns>
     private static RoleInfo CurrentSummonSnapshot(SkillSummonInfo summon)
     {
-        RoleInfo snapshot = summon.Snapshot.Clone();
+        // 只复制外壳、战斗状态、玩法外壳和属性字典，宝宝其他集合共享只读，避免高频深拷贝。
+        RoleInfo snapshot = summon.Snapshot.ShallowClone();
+        snapshot.Combat = summon.Snapshot.Combat.Clone();
+        snapshot.Game = summon.Snapshot.Game.ShallowClone();
+        snapshot.Game.Attributes = new(summon.Snapshot.Game.Attributes);
         snapshot.X = summon.X;
         snapshot.Y = summon.Y;
         snapshot.Hp = (long)Math.Min(BagHelper.MaximumExactInteger, summon.Hp);
@@ -894,7 +905,7 @@ public sealed partial class NetworkEngine
         if (summon.Removed || summon.Hp <= 0 || depth >= 8 || visited.Count >= 32 ||
             !visited.Add(id) || !IsSupportedEffect(id))
             return;
-        JsonElement definition = config.Table("EffectsConfig").GetProperty(id.ToString());
+        JsonElement definition = config.Entry("EffectsConfig", id);
         int type = CombatEffectHelper.Number(definition, "type");
         if (type is 5 or 13 || createField && (type is 7 or 19))
         {
@@ -983,7 +994,7 @@ public sealed partial class NetworkEngine
         bool changed = false;
         foreach ((int group, CombatEffectInfo effect) in state.Effects.ToArray())
         {
-            JsonElement definition = config.Table("EffectsConfig").GetProperty(effect.Id.ToString());
+            JsonElement definition = config.Entry("EffectsConfig", effect.Id);
             if (!CombatEffectHelper.HasParent(state, effect))
                 effect.ExpiresAt = Math.Min(effect.ExpiresAt, now);
             int interval = CombatEffectInterval(definition);
@@ -1061,7 +1072,8 @@ public sealed partial class NetworkEngine
             ClientSession? sourceOwner = peers.FirstOrDefault(peer =>
                 peer.ActorId == effect.SourceActorId && peer.AccountId == effect.SourceAccountId);
             if (sourceOwner is not null)
-                amount = CombatEffectHelper.RecoveryAmount(roles.Get(sourceOwner), config, effect.Id,
+                // 参与者账号门已锁定，只读权威引用计算恢复量，不再克隆整角色。
+                amount = CombatEffectHelper.RecoveryAmount(roles.Peek(sourceOwner), config, effect.Id,
                     summon.Hp, summon.HpMax, amount / ticks) * ticks;
         }
         if (type == 1)
@@ -1069,8 +1081,9 @@ public sealed partial class NetworkEngine
             // 毒伤取施加时的攻击者面板；不能把受害宝宝自己的真伤当作毒的额外伤害。
             ClientSession owner = peers.FirstOrDefault(peer =>
                 peer.ActorId == effect.SourceActorId && peer.AccountId == effect.SourceAccountId) ?? summon.Owner;
+            // 已锁参与者账号门，来源只读权威引用后构造轻量面板快照。
             RoleInfo source = CombatEffectSource(effect, owner.ActorId == effect.SourceActorId
-                ? roles.Get(owner) : CurrentSummonSnapshot(summon));
+                ? roles.Peek(owner) : CurrentSummonSnapshot(summon));
             await SettleCombatEffectDamageOwnedAsync(owner, source,
                 new SkillTarget(summon.Handle, summon.X, summon.Y, Summon: summon),
                 effect, amount, peers, Environment.TickCount64, depth + 1, hitCount);
@@ -1093,13 +1106,14 @@ public sealed partial class NetworkEngine
         // 创建时的2已含主人常驻34；这里只把宝宝自身临时34的差量计入生命，不重复加继承基数。
         attributes[2] = attributes.GetValueOrDefault(2) + attributes.GetValueOrDefault(34) -
             summon.BaseAttributes.GetValueOrDefault(34);
-        RoleInfo owner = roles.Get(summon.Owner);
+        // 调用方已锁主人账号门，只读权威引用读取学习记录，避免重建面板时克隆整角色。
+        RoleInfo owner = roles.Peek(summon.Owner);
         foreach (CombatEffectInfo effect in summon.Combat.Effects.Values)
         {
             if (effect.ExpiresAt <= Environment.TickCount64 || effect.SourceActorId != summon.OwnerActorId ||
                 effect.Id is not (89110000 or 89130001))
                 continue;
-            JsonElement definition = config.Table("EffectsConfig").GetProperty(effect.Id.ToString());
+            JsonElement definition = config.Entry("EffectsConfig", effect.Id);
             int type = effect.Id == 89110000 ? 172 : 74;
             double configured = CombatEffectHelper.AttributeDelta(effect, definition,
                 summon.BaseAttributes, summon.Snapshot.Job);
@@ -1139,9 +1153,9 @@ public sealed partial class NetworkEngine
         {
             foreach (int id in skills.ToArray())
             {
-                JsonElement entry = config.Table("SkillsConfig").GetProperty(id.ToString());
+                JsonElement entry = config.Entry("SkillsConfig", id);
                 int description = CombatEffectHelper.Number(entry, "desc");
-                if (config.Table("SkillsDescConfig").TryGetProperty(description.ToString(), out JsonElement desc) &&
+                if (config.TryEntry("SkillsDescConfig", description, out JsonElement desc) &&
                     CombatEffectHelper.Number(desc, "changeBuffSkill") == 1)
                     skills.Remove(id);
             }
@@ -1328,12 +1342,13 @@ public sealed partial class NetworkEngine
             summon.ExpiresAt != 0 && summon.ExpiresAt <= now)
             return;
         // 宝宝目标不继承主人衣柜防守特技，来源也只在真实玩家句柄时读取独立特技。
-        var appearance = AppearanceCombatHelper.Multipliers(
-            sourceHandle == 0 || sourceHandle == EntityHandle(source) ? roles.Find(source.ActorId) : null,
-            null, config);
+        // 主人自身来源时直接读取已锁账号门的权威引用，其他来源才走跨账号只读查询。
+        RoleInfo? ownerRole = sourceHandle == 0 || sourceHandle == EntityHandle(source)
+            ? (source.ActorId == summon.OwnerActorId ? roles.Peek(summon.Owner) : roles.Find(source.ActorId))
+            : null;
+        var appearance = AppearanceCombatHelper.Multipliers(ownerRole, null, config);
         decimal astrolabeMultiplier = AstrolabeHelper.DamageMultiplier(
-            sourceHandle == 0 || sourceHandle == EntityHandle(source) ? roles.Find(source.ActorId) : null,
-            null, config, summon.Hp, summon.HpMax,
+            ownerRole, null, config, summon.Hp, summon.HpMax,
             CombatEffectHelper.HasStatus(summon.Combat, config, 1, 4, 9, 39, 52, 53, 63, 69));
         // 使用攻击实体快照而非主人面板，避免召唤或毒借用主人的额外真伤。
         damage = PermanentCombatHelper.Apply(damage, 0, source.Game.Attributes,
@@ -1341,7 +1356,7 @@ public sealed partial class NetworkEngine
             appearance.Damage * astrolabeMultiplier).Damage;
         // 神憎恶减伤属于实体自身，预测与真实扣血必须使用同一份折减后的伤害。
         if (summon.TemplateId == 99907000 &&
-            SkillUiRuleHelper.Has(roles.Get(summon.Owner), config, 11, 3, 1, god: true))
+            SkillUiRuleHelper.Has(roles.Peek(summon.Owner), config, 11, 3, 1, god: true))
             damage = decimal.Floor(Math.Max(0, damage) * .8m);
         // 防御预判使用深拷贝，保命成功时不能提前消费本体的盾或次数免伤。
         decimal predicted = CombatEffectHelper.Defend(summon.Snapshot.Clone().Combat, config,
@@ -1613,7 +1628,7 @@ public sealed partial class NetworkEngine
                     PacketHelper.Nested(entity, 13, Attribute(type, value));
             PacketHelper.Double(entity, 14, role.ActorId);
             PacketHelper.Text(entity, 15, summon.IsClone ? role.Name :
-                config.Table("MonstersConfig").GetProperty(summon.TemplateId.ToString()).GetProperty("name").GetString() ?? "");
+                config.Entry("MonstersConfig", summon.TemplateId).GetProperty("name").GetString() ?? "");
             PacketHelper.Int(entity, 16, role.ServerId);
         })));
 }

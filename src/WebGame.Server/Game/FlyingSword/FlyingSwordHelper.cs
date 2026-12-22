@@ -231,7 +231,7 @@ internal static class FlyingSwordHelper
         FlyingSwordStateInfo state = role.Game.FlyingSword;
         if (!state.Unlocked || level < 0 || level > state.Level || state.AwardedLevels.Contains(level))
             throw new GameplayException("飞剑段位未达到或该奖励已领取。");
-        var row = config.Table("HiddenWeaponLvConfig").GetProperty(level.ToString(CultureInfo.InvariantCulture));
+        var row = config.Entry("HiddenWeaponLvConfig", level);
         RewardHelper.Apply(role, config, RewardHelper.Read(row.GetProperty("rewards")));
         state.AwardedLevels.Add(level);
     }
@@ -367,7 +367,7 @@ internal static class FlyingSwordHelper
             return true;
         }
         if (id is not (21283 or 21284 or 21285 or 21502003)) return false;
-        UseConsumedItem(role, config, config.Table("ItemConfig").GetProperty(id.ToString(CultureInfo.InvariantCulture)), count);
+        UseConsumedItem(role, config, config.Entry("ItemConfig", id), count);
         return true;
     }
 

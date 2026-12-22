@@ -107,20 +107,35 @@ public sealed partial class NetworkEngine
         RoleInfo role = roles.Peek(session);
         if (!role.Game.OpenSystems.Contains(685) || role.Level >= 1000)
             return;
-        // 在线泡点只推进内存并按差分通知，经验由60秒周期存档统一写回，不再占用100ms时钟。
+        // 未升级时只改经验字段，原地推进并直接下发0/7，避免每秒克隆整角色和扫描全部差分模块。
+        if (!ExpHelper.WillLevelUp(role, config, 100000))
+        {
+            RoleInfo after = roles.MutateRuntime(session, candidate =>
+            {
+                // 一秒频率统一由角色秒时钟控制；回调内复验开启状态和等级上限。
+                if (candidate.Game.OpenSystems.Contains(685) && candidate.Level < 1000)
+                {
+                    candidate.Game.ExperienceGain = 0;
+                    ExpHelper.Add(candidate, config, 100000);
+                }
+            });
+            // 经验提示使用本次累计值，未升级时只需下发0/7。
+            using GameByteWriter writer = new();
+            writer.Int(ExpHelper.DisplayLevel(after));
+            writer.Double(after.Exp);
+            writer.Double(after.Game.ExperienceGain);
+            writer.Double(0);
+            await SendAsync(session, 0, 7, writer.ToArray());
+            return;
+        }
+        // 升级会解锁系统、技能并刷新属性，保留独立候选走完整提交与完整差分。
         (RoleInfo Before, RoleInfo After) applied = await ApplyMemoryProgressAsync(session, candidate =>
         {
             // 一秒频率统一由角色秒时钟控制；回调内复验开启状态和等级上限。
             if (candidate.Game.OpenSystems.Contains(685) && candidate.Level < 1000)
                 ExpHelper.Add(candidate, config, 100000);
         });
-        // 未升级时只有经验字段变化，直接发0/7，避免每秒扫描全部约45个差分模块占住账号门。
-        if (ExpHelper.DisplayLevel(applied.Before) == ExpHelper.DisplayLevel(applied.After) &&
-            ExpHelper.ExtraLevels(applied.Before) == ExpHelper.ExtraLevels(applied.After))
-            await SendExperienceChangesAsync(session, applied.Before, applied.After);
-        else
-            // 升级会解锁系统、技能并刷新属性，必须走完整差分。
-            await NotifyCommittedGameplayAsync(session, applied.Before, applied.After);
+        await NotifyCommittedGameplayAsync(session, applied.Before, applied.After);
     }
 
     /// <summary>按模块9162的四字段结构通知变化，经验提示使用本事务累计值。</summary>

@@ -34,7 +34,7 @@ internal static class RedPacketActivityHelper
     /// <param name="id">本模块活动编号。</param><returns>起止Unix秒。</returns>
     public static (int Start, int End) Times(RoleInfo role, GameConfig config, int id)
     {
-        JsonElement rule = config.Table("ActivityConfig").GetProperty(id.ToString(CultureInfo.InvariantCulture));
+        JsonElement rule = config.Entry("ActivityConfig", id);
         if (!IsSupported(id) || rule.GetProperty("timeType").GetInt32() != 0)
             throw new InvalidDataException("刷怪红包关联活动时间类型无效。");
         DateTimeOffset personal = role.PersonalOpenTime;

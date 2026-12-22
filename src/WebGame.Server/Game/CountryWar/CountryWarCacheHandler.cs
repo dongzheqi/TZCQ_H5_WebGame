@@ -14,15 +14,18 @@ public sealed partial class NetworkEngine
     /// <param name="candidate">独立角色候选。</param><returns>由公共提交释放的持门凭据。</returns>
     private async Task<CountryWarReservation> CountryWarReserveAsync(RoleInfo candidate)
     {
-        RoleInfo? published = roles.Find(candidate.ActorId);
         bool allocate = candidate.Game.CountryWar.Story > 0 && candidate.Game.CountryWar.Camp == 0 &&
             candidate.Game.CountryWar.Season == CountryWarHelper.Phase(candidate, config).Season &&
             CountryWarHelper.Phase(candidate, config).Phase == 3;
-        bool projectionChanged = candidate.Game.CountryWar.Story > 0 && (published is null ||
-            CountryWarHelper.Power(published) != CountryWarHelper.Power(candidate) ||
-            CountryWarPassHelper.DisplayedLevel(published) != CountryWarPassHelper.DisplayedLevel(candidate));
-        if (!allocate && !projectionChanged && published is not null &&
-            !HasCountryWarChanges(published.Game.CountryWar, candidate.Game.CountryWar))
+        // 只读投影比较战力与国战事实，避免为一次早退判断克隆整份角色。
+        var publishedProbe = roles.Read(candidate.ActorId, role => (
+            ProjectionChanged: candidate.Game.CountryWar.Story > 0 &&
+                (CountryWarHelper.Power(role) != CountryWarHelper.Power(candidate) ||
+                 CountryWarPassHelper.DisplayedLevel(role) != CountryWarPassHelper.DisplayedLevel(candidate)),
+            HasChanges: HasCountryWarChanges(role.Game.CountryWar, candidate.Game.CountryWar)));
+        bool projectionChanged = publishedProbe?.ProjectionChanged ?? candidate.Game.CountryWar.Story > 0;
+        // 角色尚未进入缓存时仍进入公共门；确认无变化才跳过。
+        if (!allocate && !projectionChanged && publishedProbe is not null && !publishedProbe.Value.HasChanges)
             return new CountryWarReservation { Held = false };
         await countryWarGate.WaitAsync().ConfigureAwait(false);
         try

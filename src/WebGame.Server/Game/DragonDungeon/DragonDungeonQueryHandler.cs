@@ -91,7 +91,7 @@ public sealed partial class NetworkEngine
         (int fbId, int sceneId) = DragonTwoInts(body);
         List<DragonMonsterQueryInfo> list = await DragonMonsterSnapshotAsync(roles.Get(session), fbId, sceneId);
         var groups = list.Where(value => value.Hp > 0).GroupBy(value =>
-            config.Table("MonstersConfig").GetProperty(value.Spawn.MonsterId.ToString())
+            config.Entry("MonstersConfig", value.Spawn.MonsterId)
                 .GetProperty("type").GetInt32()).OrderBy(value => value.Key).ToArray();
         using GameByteWriter writer = new();
         writer.Int(fbId); writer.Int(sceneId); writer.Int(groups.Length);
@@ -182,7 +182,7 @@ public sealed partial class NetworkEngine
         List<DragonMonsterQueryInfo> list = await DragonMonsterSnapshotAsync(role, role.InstanceId, role.MapId);
         DragonProtocol.s2cDragonSoulFbMonsterCount result = new() { Layer = attempt.Index };
         foreach (var group in list.Where(value => value.Hp > 0).GroupBy(value =>
-                     config.Table("MonstersConfig").GetProperty(value.Spawn.MonsterId.ToString())
+                     config.Entry("MonstersConfig", value.Spawn.MonsterId)
                          .GetProperty("type").GetInt32()))
             result.MonsterCount.Add(new DragonProtocol.dungeonKeyValueProto { Key = group.Key, Value = group.Count() });
         await SendAsync(session, 50, 33, result.ToByteArray());
@@ -207,7 +207,7 @@ public sealed partial class NetworkEngine
                 Type = reward.Type, Id = reward.Id, Count = checked((int)reward.Count)
             });
         if (success)
-            foreach (var group in config.Table("DragonSoulFbBossConfig").GetProperty(layer.ToString())
+            foreach (var group in config.Entry("DragonSoulFbBossConfig", layer)
                          .EnumerateObject().GroupBy(value => value.Value.GetProperty("monsterId").GetInt32()))
                 result.Monsters.Add(new DragonProtocol.dungeonKeyValueProto { Key = group.Key, Value = group.Count() });
         return SendAsync(session, 50, 34, result.ToByteArray());

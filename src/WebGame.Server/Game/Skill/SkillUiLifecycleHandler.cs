@@ -40,7 +40,8 @@ public sealed partial class NetworkEngine
     {
         if (!IsCombatOwner(owner))
             return;
-        RoleInfo before = roles.Get(owner);
+        // 已持账号及场景门，只读当前权威冷却，不再为刷新通知克隆整角色。
+        RoleInfo before = roles.Peek(owner);
         int[] skills = SkillHelper.AllSkillIds(before, config)
             .Where(skill => before.SkillCooldownEnds.ContainsKey(skill / 1000)).Distinct().Order().ToArray();
         RoleInfo changed = roles.Update(owner, candidate =>
@@ -63,7 +64,7 @@ public sealed partial class NetworkEngine
     {
         if (!IsCombatOwner(owner) || skillEvent.Kind != SkillEventKind.Kill && !skillEvent.Killed)
             return false;
-        RoleInfo role = roles.Get(owner);
+        RoleInfo role = roles.Peek(owner);
         long now = Environment.TickCount64;
         if (context.SourceHandle != EntityHandle(role) || role.Hp <= 0 ||
             !SkillUiRuleHelper.Has(role, config, 14, 1, 3, true) ||

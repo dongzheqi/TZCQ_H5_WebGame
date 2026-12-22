@@ -660,7 +660,7 @@ public sealed partial class NetworkEngine
         if (HasMonsterCombatStatus(monster, 1, 9, 19, 39, 53, 58, 62, 63, 69))
             return;
         // 到期由本怪时钟统一判断，此处只做控制、距离后的实际攻击结算。
-        JsonElement template = config.Table("MonstersConfig").GetProperty(monster.Spawn.MonsterId.ToString());
+        JsonElement template = config.Entry("MonstersConfig", monster.Spawn.MonsterId);
         double attack = RollRoleAttack(CurrentMonsterAttribute(monster, 4), CurrentMonsterAttribute(monster, 5));
         RoleInfo victim = target.Summon?.Snapshot ?? role;
         double defense = Average(victim.Game.Attributes.GetValueOrDefault(10),

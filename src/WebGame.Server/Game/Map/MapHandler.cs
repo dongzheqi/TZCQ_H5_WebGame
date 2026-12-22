@@ -50,7 +50,7 @@ public sealed partial class NetworkEngine
             throw new GameplayException("角色死亡后不能使用国战传送。");
         if (!CountryWarHelper.Cities(config, CountryWarHelper.Current(before, config).Story).Contains(instanceId))
             throw new GameplayException("目标不是当前剧本的国战地图。");
-        JsonElement instance = config.Table("InstanceConfig").GetProperty(instanceId.ToString());
+        JsonElement instance = config.Entry("InstanceConfig", instanceId);
         SceneInfo target = config.GetMap(instanceId, instance.GetProperty("scenes")[0].GetInt32());
         ValidateCountryWarEntry(before, target);
         if (!target.IsWalkable(x, y))
@@ -439,7 +439,7 @@ public sealed partial class NetworkEngine
     {
         x = 0;
         y = 0;
-        if (!config.Table("NpcBaseConfig").TryGetProperty(npc.ToString(), out JsonElement definition) ||
+        if (!config.TryEntry("NpcBaseConfig", npc, out JsonElement definition) ||
             !definition.TryGetProperty("movePos", out JsonElement positions) ||
             positions.ValueKind != JsonValueKind.Array || positions.GetArrayLength() == 0)
             return false;

@@ -30,7 +30,7 @@ public sealed class ServerSettings
     public int FirstInstanceId { get; private set; } = 50003;
     public int FirstX => 330;
     public int FirstY => 332;
-    public int SaveIntervalSeconds { get; private set; } = 60;
+    public int SaveIntervalSeconds { get; private set; } = 180;
     public string Database { get; private set; } = "";
     public string DatabaseIP { get; private set; } = "";
     public int DatabasePort { get; private set; } = 3306;
@@ -67,7 +67,9 @@ public sealed class ServerSettings
             ServerId = ReadInt("Server", "ServerId", 1, 1, int.MaxValue),
             ServerName = Config.GetIni("Server", "ServerName", "本地一区").Trim(),
             OpenTime = ReadOpenTime(),
-            SaveIntervalSeconds = ReadInt("GameSetting", "SaveIntervalSeconds", 60, 10, 86400),
+            // 缓存写回仅由3~5分钟周期时钟执行，旧配置值统一收敛到该区间。
+            SaveIntervalSeconds = Math.Clamp(
+                ReadInt("GameSetting", "SaveIntervalSeconds", 180, 10, 86400), 180, 300),
             FirstMapId = ReadInt("GameSetting", "FirstMapId", 7003, 1, int.MaxValue),
             FirstInstanceId = ReadInt("GameSetting", "FirstInstanceId", 50003, 1, int.MaxValue),
             CaptureRoot = ReadPath("CaptureRoot", @"D:\ServerCS\webGame\captures"),

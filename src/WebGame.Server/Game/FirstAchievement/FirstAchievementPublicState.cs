@@ -34,6 +34,9 @@ internal sealed class FirstAchievementPublicState
         state = Copy(candidate);
     }
 
+    /// <summary>由周期存档将最新公共候选写回数据库。</summary>
+    public void Flush() => storage.Flush();
+
     /// <summary>依据严格确认的角色行发布或撤销其预留，不从全角色JSON重建公共权威。</summary>
     /// <param name="saved">数据库已确认的角色，不能使用尚未保存的候选。</param>
     public void Resolve(RoleInfo saved)

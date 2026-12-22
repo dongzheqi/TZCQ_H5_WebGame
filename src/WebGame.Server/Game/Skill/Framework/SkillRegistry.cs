@@ -47,7 +47,7 @@ internal static class SkillRegistry
             86120000 => new WZ_86120000(),
             89120000 => new TS_89120000(),
             82120000 or 85120000 or 186120000 or 189120000 => new NearDeathSkillScript(),
-            _ when ConfiguredSkillScript.Int(config.Table("SkillsConfig").GetProperty(skillId.ToString()), "teleport") > 0
+            _ when ConfiguredSkillScript.Int(config.Entry("SkillsConfig", skillId), "teleport") > 0
                 => new TeleportSkillScript(),
             _ when CompositeSkills.Contains(skillId) => new CompositeSkillScript(),
             _ => new ConfiguredSkillScript()
@@ -62,7 +62,7 @@ internal static class SkillRegistry
         try
         {
             if (AstrolabeHelper.IsCombatSkill(skillId))
-                return config.Table("SkillsConfig").TryGetProperty(skillId.ToString(CultureInfo.InvariantCulture), out _);
+                return config.TryEntry("SkillsConfig", skillId, out _);
             if (SweepSkillHelper.IsSkill(skillId))
                 return SweepSkillHelper.ValidateSkill(config, skillId);
             if (ThanosSkillHelper.IsSkill(skillId))

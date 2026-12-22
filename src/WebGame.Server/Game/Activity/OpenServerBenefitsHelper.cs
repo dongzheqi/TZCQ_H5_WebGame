@@ -91,9 +91,9 @@ internal static class OpenServerBenefitsHelper
     {
         if (id is < 68 or > 72 || !ActivityHelper.IsOpen(role, config, id))
             throw new GameplayException("灵符兑换尚未开放或已经结束。");
-        if (!config.Table("ActivityType60Config").GetProperty(id.ToString())
+        if (!config.Entry("ActivityType60Config", id)
                 .TryGetProperty(index.ToString(), out JsonElement items) ||
-            !config.Table("ActivityType60_1Config").GetProperty(id.ToString())
+            !config.Entry("ActivityType60_1Config", id)
                 .TryGetProperty(index.ToString(), out JsonElement suit))
             throw new GameplayException("兑换套装不存在。");
         int[] needed;

@@ -16,7 +16,7 @@ public sealed partial class NetworkEngine
         RoleCombatState? state = SkillTargetCombatState(target);
         return state is null ? 0 : state.Effects.Values.Where(effect =>
             effect.ExpiresAt > now && CombatEffectHelper.HasParent(state, effect) &&
-            config.Table("EffectsConfig").TryGetProperty(effect.Id.ToString(), out JsonElement entry) &&
+            config.TryEntry("EffectsConfig", effect.Id, out JsonElement entry) &&
             CombatEffectHelper.Number(entry, "group", effect.Id) == group).Sum(effect => effect.Stacks);
     }
 
@@ -24,7 +24,7 @@ public sealed partial class NetworkEngine
     /// <param name="target">本回调的权威目标。</param><returns>实体状态，无实体时为空。</returns>
     private RoleCombatState? SkillTargetCombatState(SkillTarget target) =>
         target.Monster?.Combat ?? target.Summon?.Combat ??
-        (target.Session is ClientSession peer ? roles.Get(peer).Combat : null);
+        (target.Session is ClientSession peer ? roles.Peek(peer).Combat : null);
 
     /// <summary>核对目标真实状态配置，不把任意伤害效果误当成冰冻或禁锢。</summary>
     /// <param name="target">权威目标。</param><param name="status">客户端StatusType编号。</param>
@@ -35,7 +35,7 @@ public sealed partial class NetworkEngine
         long now = Environment.TickCount64;
         return state is not null && state.Effects.Values.Any(effect => effect.ExpiresAt > now &&
             CombatEffectHelper.HasParent(state, effect) &&
-            config.Table("EffectsConfig").TryGetProperty(effect.Id.ToString(), out JsonElement entry) &&
+            config.TryEntry("EffectsConfig", effect.Id, out JsonElement entry) &&
             CombatEffectHelper.Number(entry, "type") == 4 &&
             entry.TryGetProperty("args", out JsonElement args) &&
             CombatEffectHelper.Number(args, "i", -1) == status);
@@ -90,7 +90,8 @@ public sealed partial class NetworkEngine
         }
         if (target.Session is ClientSession peer)
         {
-            RoleInfo before = roles.Get(peer);
+            // 更新前只读旧权威引用作为差分基线，发布新候选后旧对象保持未修改。
+            RoleInfo before = roles.Peek(peer);
             RoleInfo after = roles.Update(peer, candidate =>
             {
                 Remove(candidate.Combat);
@@ -133,7 +134,7 @@ public sealed partial class NetworkEngine
         SkillContext repeat = RefreshSkillContext(parent.Context with
         {
             SkillId = id, TargetHandle = context.TargetHandle, IsRepeat = true
-        }, roles.Get(owner), peers, context.Now);
+        }, roles.Peek(owner), peers, context.Now);
         SkillCastRuntime runtime = new()
         {
             Context = repeat, Chain = parent.Chain.CreateRepeat(), ComboStarted = true,
@@ -162,7 +163,7 @@ public sealed partial class NetworkEngine
         return targets.Where(target => IsLegalSkillTarget(role, target, entry) &&
                 Distance(role.X, role.Y, target.X, target.Y) <= range)
             .OrderBy(target => target.Summon?.Hp ??
-                (target.Session is ClientSession peer ? roles.Get(peer).Hp : decimal.MaxValue))
+                (target.Session is ClientSession peer ? roles.Peek(peer).Hp : decimal.MaxValue))
             .ThenBy(target => target.Handle).Select(target => target.Handle).FirstOrDefault();
     }
 
@@ -171,7 +172,7 @@ public sealed partial class NetworkEngine
     /// <returns>冷却同步完成的任务。</returns>
     private async Task CompleteSkillCastUiAsync(ClientSession owner, SkillContext context)
     {
-        RoleInfo role = roles.Get(owner);
+        RoleInfo role = roles.Peek(owner);
         ApplySkillUiProtection(owner, context.SkillId,
             SkillUiRuleHelper.AfterCastProtection(role, config, context.SkillId), context.Now);
         if (SkillUiRuleHelper.ResetsCooldowns(role, config, context.SkillId))
